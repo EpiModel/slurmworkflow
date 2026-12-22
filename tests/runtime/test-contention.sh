@@ -62,6 +62,29 @@ for ((round=1; round<=rounds; round++)); do
 done
 report 'fake sbatch pairs' "$failed"
 
+# Leave the acquired lock in the scratch directory until both attempts finish.
+function try_run_lock {
+  source "$TEMPLATE_DIR/swf.d/lib.sh"
+  SWF_LOCK_TIMEOUT=0 SWF_EXIT_TRAP=: swf_lock "$CASE"
+}
+failed=0
+for ((round=1; round<=rounds; round++)); do
+  case_init "run-$round"
+  try_run_lock 2> "$CASE/a.err" &
+  first=$!
+  try_run_lock 2> "$CASE/b.err" &
+  second=$!
+  a=0
+  b=0
+  wait "$first" || a=$?
+  wait "$second" || b=$?
+  if [[ "$a$b" != 01 && "$a$b" != 10 ]]; then
+    echo "run lock round $round: statuses $a $b"
+    failed=$((failed+1))
+  fi
+done
+report 'run lock pairs' "$failed"
+
 function probe {
   case_init "$1"
   new_workflow wf

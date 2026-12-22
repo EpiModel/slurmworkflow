@@ -16,7 +16,24 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: bash tests/runtime/test-contention.sh 100 24
+      - name: System mkdir
+        run: bash tests/runtime/test-contention.sh 100 24
+      - name: Control with direct directory creation on the same runner
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-26.04' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/control"
+          # Only replace plain, single-path mkdir. Leave mkdir -p and all other tools unchanged.
+          cc -x c -o "$RUNNER_TEMP/control/mkdir" - <<'EOF'
+          #include <sys/stat.h>
+          #include <unistd.h>
+          int main(int argc, char **argv) {
+            if (argc == 2 && argv[1][0] != '-')
+              return mkdir(argv[1], 0777) == 0 ? 0 : 1;
+            execv("/usr/bin/mkdir", argv);
+            return 127;
+          }
+          EOF
+          PATH="$RUNNER_TEMP/control:$PATH" bash tests/runtime/test-contention.sh 100 24
