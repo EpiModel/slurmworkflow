@@ -28,10 +28,10 @@ validate_sbatch_opts <- function(sbatch_opts) {
   sbatch_opts <- clean_sbatch_opts(sbatch_opts)
   if (length(sbatch_opts) > 0L &&
       (is.null(names(sbatch_opts)) || any(!nzchar(names(sbatch_opts))))) {
-    stop("Every SBATCH option must have a name.", call. = FALSE)
+    stop("Every SBATCH option must have a name.")
   }
   if (anyDuplicated(names(sbatch_opts))) {
-    stop("SBATCH options must have unique names.", call. = FALSE)
+    stop("SBATCH options must have unique names.")
   }
   check_valid_sbatch_opts(sbatch_opts)
   check_reserved_sbatch_opts(sbatch_opts)
@@ -50,8 +50,7 @@ clean_sbatch_opts <- function(sbatch_opts) {
     duplicated_names <- unique(names(sbatch_opts)[duplicated(names(sbatch_opts))])
     stop(
       "SBATCH options must have unique names; duplicated: ",
-      paste0(duplicated_names, collapse = ", "),
-      call. = FALSE
+      paste0(duplicated_names, collapse = ", ")
     )
   }
   Filter(function(x) !is.null(x), sbatch_opts)
@@ -65,8 +64,7 @@ check_valid_sbatch_opts <- function(sbatch_opts) {
     stop(
       "The following SBATCH options are not valid: \n    `",
       paste0(names(sbatch_opts)[incorrect_opts], collapse = "`, `"), "`\n",
-      "Use only the long form (e.g. `account` and not `A`).",
-      call. = FALSE
+      "Use only the long form (e.g. `account` and not `A`)."
     )
   }
 }
@@ -78,8 +76,7 @@ check_reserved_sbatch_opts <- function(sbatch_opts) {
   if (length(reserved) > 0L) {
     stop(
       "The following SBATCH options are managed by slurmworkflow and cannot be set: ",
-      paste0(reserved, collapse = ", "),
-      call. = FALSE
+      paste0(reserved, collapse = ", ")
     )
   }
 }
@@ -92,8 +89,7 @@ check_exclusive_sbatch_opts <- function(sbatch_opts) {
     if (length(exclusive_pos) > 1L) {
       stop(
         "The following SBATCH options are mutually exclusive: ",
-        paste0(exclusive_opts[exclusive_pos], collapse = ", "),
-        call. = FALSE
+        paste0(exclusive_opts[exclusive_pos], collapse = ", ")
       )
     }
   }

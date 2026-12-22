@@ -29,15 +29,14 @@ summary_from_files <- function(wf_root) {
     directories <- basename(step_dirs)
     pattern <- "^([0-9]+)_([A-Za-z][A-Za-z0-9_-]*)$"
     if (any(!grepl(pattern, directories))) {
-      stop("Invalid step directory under ", steps_dir, call. = FALSE)
+      stop("Invalid step directory under ", steps_dir)
     }
     numbers <- as.integer(sub(pattern, "\\1", directories))
     names <- sub(pattern, "\\2", directories)
     if (anyDuplicated(numbers) || anyDuplicated(names)) {
       stop(
         "Step numbers and names must be unique under ", steps_dir, "; found: ",
-        paste(sort(directories), collapse = ", "), ".",
-        call. = FALSE
+        paste(sort(directories), collapse = ", "), "."
       )
     }
 
@@ -74,8 +73,7 @@ read_on_failure <- function(contents, step_dir) {
   if (!value %in% c("stop", "continue")) {
     stop(
       "Invalid `on_failure` value \"", value, "\" in ",
-      file.path(step_dir, "step.swf"), ": use `stop` or `continue`.",
-      call. = FALSE
+      file.path(step_dir, "step.swf"), ": use `stop` or `continue`."
     )
   }
   value
@@ -94,7 +92,7 @@ swf_prefixed_list <- function(x, prefix) {
 #' @noRd
 resolve_summary_step <- function(wf_summary, step) {
   if (length(step) != 1L || is.na(step)) {
-    stop("`step` must identify exactly one step.", call. = FALSE)
+    stop("`step` must identify exactly one step.")
   }
   steps <- wf_summary[["steps"]]
   if (is.numeric(step) || (is.character(step) && grepl("^[0-9]+$", step))) {
@@ -104,7 +102,7 @@ resolve_summary_step <- function(wf_summary, step) {
     matches <- which(vapply(steps, function(x) x[["name"]], character(1L)) == step)
   }
   if (length(matches) != 1L) {
-    stop("Unknown workflow step: ", step, call. = FALSE)
+    stop("Unknown workflow step: ", step)
   }
   steps[[matches]]
 }

@@ -40,8 +40,7 @@ create_workflow <- function(wf_name, default_sbatch_opts,
   validate_workflow_name(wf_name)
   sbatch_opts <- validate_sbatch_opts(default_sbatch_opts)
   if (!"partition" %in% names(sbatch_opts)) {
-    stop("A `partition` option must be defined in `default_sbatch_opts`",
-         call. = FALSE)
+    stop("A `partition` option must be defined in `default_sbatch_opts`")
   }
 
   wf_summary <- new_summary(file.path(wf_common_dir, wf_name), sbatch_opts)
@@ -139,8 +138,7 @@ add_workflow_step <- function(wf_summary, step_tmpl,
     stop(
       "Workflow steps must be numbered exactly 1..N; found: ",
       paste(found, collapse = ", "), ". Fix the step directories under ",
-      file.path(wf_summary[["root"]], "swf.d", "steps"), " first.",
-      call. = FALSE
+      file.path(wf_summary[["root"]], "swf.d", "steps"), " first."
     )
   }
   number <- length(wf_summary[["steps"]]) + 1L
@@ -152,7 +150,7 @@ add_workflow_step <- function(wf_summary, step_tmpl,
     wf_summary[["steps"]], function(x) x[["name"]], character(1L)
   )
   if (step_name %in% existing_names) {
-    stop("The step name is already used: ", step_name, call. = FALSE)
+    stop("The step name is already used: ", step_name)
   }
 
   next_step <- resolve_next_step(next_step, wf_summary)
@@ -194,8 +192,7 @@ add_workflow_step <- function(wf_summary, step_tmpl,
       if (!identical(user_value, template_value)) {
         stop(
           "The template sets `", option, "`; it conflicts with the value ",
-          "supplied in `sbatch_opts`. Remove one of them or use equal values.",
-          call. = FALSE
+          "supplied in `sbatch_opts`. Remove one of them or use equal values."
         )
       }
     }
@@ -237,12 +234,11 @@ validate_step_name <- function(step_name, argument = "step_name") {
       !is.character(step_name) ||
       !grepl("^[A-Za-z][A-Za-z0-9_-]*$", step_name)) {
     stop(
-      "`", argument, "` must match '^[A-Za-z][A-Za-z0-9_-]*$'.",
-      call. = FALSE
+      "`", argument, "` must match '^[A-Za-z][A-Za-z0-9_-]*$'."
     )
   }
   if (nchar(step_name, type = "chars") > 64L) {
-    stop("`", argument, "` must be at most 64 characters.", call. = FALSE)
+    stop("`", argument, "` must be at most 64 characters.")
   }
   invisible(step_name)
 }
@@ -253,12 +249,11 @@ validate_workflow_name <- function(wf_name) {
   if (length(wf_name) != 1L || is.na(wf_name) || !is.character(wf_name) ||
       !grepl("^[A-Za-z][A-Za-z0-9._-]*$", wf_name)) {
     stop(
-      "`wf_name` must match '^[A-Za-z][A-Za-z0-9._-]*$'.",
-      call. = FALSE
+      "`wf_name` must match '^[A-Za-z][A-Za-z0-9._-]*$'."
     )
   }
   if (nchar(wf_name, type = "chars") > 64L) {
-    stop("`wf_name` must be at most 64 characters.", call. = FALSE)
+    stop("`wf_name` must be at most 64 characters.")
   }
   invisible(wf_name)
 }
@@ -270,15 +265,14 @@ resolve_next_step <- function(next_step, wf_summary) {
     return(NULL)
   }
   if (length(next_step) != 1L) {
-    stop("`next_step` must have length one.", call. = FALSE)
+    stop("`next_step` must have length one.")
   }
   if (is.na(next_step) || identical(next_step, "")) {
     return("")
   }
   if (is.numeric(next_step)) {
     if (!is.finite(next_step) || next_step < 1 || next_step != floor(next_step)) {
-      stop("A numeric `next_step` must be a positive whole number.",
-           call. = FALSE)
+      stop("A numeric `next_step` must be a positive whole number.")
     }
     return(resolve_summary_step(wf_summary, as.integer(next_step))[["name"]])
   }
@@ -293,12 +287,11 @@ validate_template_result <- function(result) {
     return(list())
   }
   if (!is.list(result)) {
-    stop("A step template must return NULL or a list.", call. = FALSE)
+    stop("A step template must return NULL or a list.")
   }
   if (length(result) > 0L &&
       (is.null(names(result)) || any(!names(result) %in% c("sbatch_opts", "data")))) {
-    stop("Template results may only contain `sbatch_opts` and `data`.",
-         call. = FALSE)
+    stop("Template results may only contain `sbatch_opts` and `data`.")
   }
   result
 }
@@ -308,7 +301,7 @@ validate_template_result <- function(result) {
 validate_template_data <- function(data) {
   if (!is.list(data) || (length(data) > 0L &&
       (is.null(names(data)) || any(!nzchar(names(data)))))) {
-    stop("Template `data` must be a named list.", call. = FALSE)
+    stop("Template `data` must be a named list.")
   }
   data
 }
@@ -339,8 +332,7 @@ check_legacy_workflow <- function(wf_root) {
     stop(
       "\"", wf_root, "\" is a slurmworkflow 0.1.x workflow (it contains ",
       paste0("`", found, "`", collapse = " and "), "); delete it and ",
-      "rebuild it with slurmworkflow 0.2.0.",
-      call. = FALSE
+      "rebuild it with slurmworkflow 0.2.0."
     )
   }
   invisible(wf_root)
@@ -360,8 +352,7 @@ get_workflow_root <- function(wf_summary = NULL) {
   if (!nzchar(wf_root)) {
     stop(
       "The environment variable 'SWF_ROOT' is empty.\n",
-      "Make sure a workflow is currently running.",
-      call. = FALSE
+      "Make sure a workflow is currently running."
     )
   }
   wf_root

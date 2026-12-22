@@ -4,29 +4,28 @@
 #' @noRd
 read_swf <- function(path) {
   if (length(path) != 1L || is.na(path) || !nzchar(path)) {
-    stop("`path` must be a non-empty path of length one.", call. = FALSE)
+    stop("`path` must be a non-empty path of length one.")
   }
   if (!file.exists(path) || dir.exists(path)) {
-    stop("The SWF file does not exist: ", path, call. = FALSE)
+    stop("The SWF file does not exist: ", path)
   }
 
   size <- file.info(path)[["size"]]
   contents <- readBin(path, what = "raw", n = size)
   if (any(contents == as.raw(0L))) {
-    stop("SWF files must not contain NUL bytes.", call. = FALSE)
+    stop("SWF files must not contain NUL bytes.")
   }
 
   text <- rawToChar(contents)
   if (!validUTF8(text)) {
-    stop("The SWF file is not valid UTF-8: ", path, call. = FALSE)
+    stop("The SWF file is not valid UTF-8: ", path)
   }
   Encoding(text) <- "UTF-8"
   lines <- if (nzchar(text)) strsplit(text, "\n", fixed = TRUE)[[1L]] else ""
   lines <- sub("\r$", "", lines)
 
   if (length(lines) == 0L || !identical(lines[[1L]], "#!swf-v1")) {
-    stop("The first line of an SWF file must be exactly '#!swf-v1'.",
-         call. = FALSE)
+    stop("The first line of an SWF file must be exactly '#!swf-v1'.")
   }
   if (length(lines) == 1L) {
     return(stats::setNames(character(), character()))
@@ -38,20 +37,20 @@ read_swf <- function(path) {
       next
     }
     if (grepl("\r", line, fixed = TRUE)) {
-      stop("SWF values must not contain carriage returns.", call. = FALSE)
+      stop("SWF values must not contain carriage returns.")
     }
 
     separator <- regexpr("=", line, fixed = TRUE)[[1L]]
     if (separator < 0L) {
-      stop("Invalid SWF line (expected 'key=value'): ", line, call. = FALSE)
+      stop("Invalid SWF line (expected 'key=value'): ", line)
     }
     key <- substr(line, 1L, separator - 1L)
     value <- substr(line, separator + 1L, nchar(line))
     if (!grepl("^[A-Za-z0-9_.-]+$", key)) {
-      stop("Invalid SWF key: ", key, call. = FALSE)
+      stop("Invalid SWF key: ", key)
     }
     if (key %in% names(result)) {
-      stop("Duplicate SWF key: ", key, call. = FALSE)
+      stop("Duplicate SWF key: ", key)
     }
     result[[key]] <- value
   }
@@ -62,25 +61,25 @@ read_swf <- function(path) {
 #' @noRd
 write_swf <- function(x, path) {
   if (length(path) != 1L || is.na(path) || !nzchar(path)) {
-    stop("`path` must be a non-empty path of length one.", call. = FALSE)
+    stop("`path` must be a non-empty path of length one.")
   }
   if (!(is.atomic(x) || is.list(x))) {
-    stop("`x` must be a named atomic vector or list.", call. = FALSE)
+    stop("`x` must be a named atomic vector or list.")
   }
 
   keys <- names(x)
   if (length(x) > 0L &&
       (is.null(keys) || length(keys) != length(x) || anyNA(keys))) {
-    stop("Every SWF entry must have a valid name.", call. = FALSE)
+    stop("Every SWF entry must have a valid name.")
   }
   if (length(x) == 0L) {
     keys <- character()
   }
   if (any(!grepl("^[A-Za-z0-9_.-]+$", keys))) {
-    stop("SWF keys must match '^[A-Za-z0-9_.-]+$'.", call. = FALSE)
+    stop("SWF keys must match '^[A-Za-z0-9_.-]+$'.")
   }
   if (anyDuplicated(keys)) {
-    stop("SWF keys must be unique.", call. = FALSE)
+    stop("SWF keys must be unique.")
   }
 
   values <- vapply(seq_along(x), function(i) {
@@ -90,8 +89,7 @@ write_swf <- function(x, path) {
 
   directory <- dirname(path.expand(path))
   if (!dir.exists(directory)) {
-    stop("The destination directory does not exist: ", directory,
-         call. = FALSE)
+    stop("The destination directory does not exist: ", directory)
   }
   temporary <- file.path(
     directory,
@@ -107,7 +105,7 @@ write_swf <- function(x, path) {
   on.exit(unlink(temporary, expand = FALSE))
 
   if (!file.rename(temporary, path)) {
-    stop("Could not atomically replace the SWF file: ", path, call. = FALSE)
+    stop("Could not atomically replace the SWF file: ", path)
   }
   invisible(path)
 }
@@ -122,7 +120,7 @@ format_swf_value <- function(value, key = NULL) {
     typeof(value)
   }
   invalid <- function(message) {
-    stop(label, " (", type, ") ", message, call. = FALSE)
+    stop(label, " (", type, ") ", message)
   }
 
   if (length(value) != 1L) {
