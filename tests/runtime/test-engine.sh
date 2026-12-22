@@ -1430,6 +1430,9 @@ function run_test {
   fi
 }
 
+# Allow the standalone contention diagnostics to reuse these fixtures.
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi
+
 run_test 'fake Slurm: arrays, argv, dependencies, export, output, cancellation' test_fake_slurm_unit
 run_test 'linear workflow runs to end; steps/runs/status' test_linear_run
 run_test 'static next loop is exited by swf next' test_static_next_loop
