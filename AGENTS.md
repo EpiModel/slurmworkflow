@@ -1,4 +1,4 @@
-# CLAUDE.md — slurmworkflow
+# AGENTS.md — slurmworkflow
 
 ## Project overview
 
