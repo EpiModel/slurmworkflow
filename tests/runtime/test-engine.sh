@@ -631,6 +631,8 @@ EOF
 
 function test_term_kill_marker {
   case_init term-kill
+  mkdir -p "$CASE/tmp"
+  export TMPDIR="$CASE/tmp" FAKE_SLURM_KEEP_ENV=TMPDIR
   new_workflow wf
   write_step 1 slow
   write_payload 1 slow <<'EOF'
@@ -656,7 +658,7 @@ EOF
   local KILLED
   KILLED="$(tail -n 1 "$WF/log/$RUN_ID/1_slow_${STEP_JOB}_4294967294.out")"
   [[ "$KILLED" =~ ^swf:\ SIGTERM\ +[0-9.]+s\ +\?\ +\?\ +2\ +\?$ ]] || fail "killed time values: $KILLED"
-  assert_eq 0 "$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'swf-times.*' -newer "$MARKER" 2>/dev/null | wc -l)" 'times file removed'
+  assert_eq 0 "$(find "$TMPDIR" -maxdepth 1 -name 'swf-times.*' | wc -l)" 'times file removed'
 }
 
 # The last log line reports elapsed, user and system time, like system.time.
