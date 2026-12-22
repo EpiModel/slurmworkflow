@@ -38,6 +38,9 @@
 
 ### Dynamic steps and the `swf` command
 
+- Concurrent starts and run updates use exclusive lock files. This avoids
+  duplicate submissions on systems where `mkdir` can report success to
+  two callers. Rebuild existing workflows to use the new locks.
 - Replaced `start_workflow.sh`, the step-specific `job.sh` files, and the old
   hand-off scripts with a single executable `swf` command, a generic
   `swf.d/job.sh`, and a controller-driven run engine.

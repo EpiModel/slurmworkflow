@@ -149,9 +149,23 @@ function swf_step_count {
   printf '%s\n' "$count"
 }
 
-# Global lock directory and ownership flag. Callers normally install an EXIT
-# trap immediately after a successful lock.
-SWF_LOCK_DIR=''
+# Some mkdir implementations report success to both contenders (#52).
+# Keep noclobber local to the exclusive creation, including the owner record.
+function swf_try_lock {
+  local path="$1"
+  [[ ! -e "$path" && ! -L "$path" ]] || return 1
+  (
+    set -C
+    {
+      printf 'pid=%s host=%s\n' "$$" "${HOSTNAME:-unknown}" || {
+        rm -f "$path"
+        exit 1
+      }
+    } > "$path"
+  ) 2>/dev/null
+}
+
+SWF_LOCK_FILE=''
 SWF_LOCK_HELD=0
 
 function swf_lock {
@@ -162,31 +176,27 @@ function swf_lock {
     swf_error "SWF_LOCK_TIMEOUT must be a non-negative integer"
     return 1
   fi
-  SWF_LOCK_DIR="$run_dir/lock"
+  SWF_LOCK_FILE="$run_dir/lock"
   for (( attempt = 0; attempt <= timeout * 5; attempt++ )); do
-    if mkdir "$SWF_LOCK_DIR" 2>/dev/null; then
+    if swf_try_lock "$SWF_LOCK_FILE"; then
       SWF_LOCK_HELD=1
-      if ! printf 'pid=%s host=%s\n' "$$" "$(hostname)" > "$SWF_LOCK_DIR/owner"; then
-        swf_unlock
-        swf_error "could not write lock owner: $SWF_LOCK_DIR/owner"
-        return 1
-      fi
       trap "${SWF_EXIT_TRAP:-swf_unlock}" EXIT
       return 0
     fi
     (( attempt < timeout * 5 )) && sleep 0.2
   done
   owner='unknown'
-  [[ -f "$SWF_LOCK_DIR/owner" ]] && owner="$(< "$SWF_LOCK_DIR/owner")"
-  swf_error "lock $SWF_LOCK_DIR held for $timeout s: a job may have been killed while holding it; if no job of this run is running, remove it"
+  if [[ -f "$SWF_LOCK_FILE" ]]; then
+    read -r owner 2>/dev/null < "$SWF_LOCK_FILE" || owner='unknown'
+  fi
+  swf_error "lock $SWF_LOCK_FILE held for $timeout s: a job may have been killed while holding it; if no job of this run is running, remove it"
   swf_error "lock owner: $owner"
   return 1
 }
 
 function swf_unlock {
   if [[ "$SWF_LOCK_HELD" == 1 ]]; then
-    rm -f "$SWF_LOCK_DIR/owner"
-    rmdir "$SWF_LOCK_DIR" 2>/dev/null || true
+    rm -f "$SWF_LOCK_FILE"
     SWF_LOCK_HELD=0
   fi
 }

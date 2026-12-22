@@ -80,7 +80,7 @@ plus `fs`.
 - **B1** Lock timeout: `controller_error lock_timeout`, and the message
   (stderr and controller log) says: "lock <path> held for 60 s: a job may
   have been killed while holding it; if no job of this run is running,
-  remove it". Write the holder's `$$` and host into `lock/owner` on
+  remove it". Write the holder's `$$` and host into the `lock` file on
   acquisition, and print it.
 - **B2** Controller errors carry detail: `step_not_found:<value>`,
   `invalid_option:<key>`, `sbatch_failed:<N>_<name>`. Capture `sbatch`'s
@@ -95,7 +95,7 @@ plus `fs`.
     fails, but still marks the run stopped).
 - **B9** `swf next`: when a pending `next.swf` has a different value,
   append `event=replace old=<a> new=<b>` and warn on stderr.
-- **B10** `swf start`: `mkdir swf.d/run/.start.lock` (no wait: refuse with
+- **B10** `swf start`: create `swf.d/run/.start.lock` with `noclobber` (no wait: refuse with
   "another swf start is running" if present; remove on exit).
 - **A9** (engine side) The reserved check of A8 covers `export` and
   `export-file` once the rules file lists them (R writes them, see below).
