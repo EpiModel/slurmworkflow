@@ -312,7 +312,8 @@ function cmd_start {
     fi
   done
 
-  mkdir -p "$run_dir/msg/override" "$run_dir/used" "$run_dir/failed" "$log_dir"
+  mkdir -p "$run_dir/msg/override" "$run_dir/used" "$run_dir/failed" \
+    "$run_dir/success" "$run_dir/missing" "$log_dir"
   : > "$run_dir/history"
 
   local command_args=(sbatch --parsable "--output=$log_dir/controller.out" \
@@ -475,6 +476,15 @@ function cmd_status {
   printf 'Failed jobs (%s):' "${#failures[@]}"
   if (( ${#failures[@]} > 0 )); then printf ' %s' "${failures[@]}"; else printf ' -'; fi
   printf '\n'
+  local -a missing=()
+  for file in "$run_dir"/missing/*; do
+    [[ -f "$file" ]] && missing+=("${file##*/}")
+  done
+  if (( ${#missing[@]} )); then
+    printf 'Missing results (%s):' "${#missing[@]}"
+    printf ' %s' "${missing[@]}"
+    printf '\n'
+  fi
   print_error_line "$run_dir/history"
   printf 'Last history:\n'
   if [[ -f "$run_dir/history" ]]; then tail -n 5 "$run_dir/history"; fi

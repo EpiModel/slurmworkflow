@@ -24,15 +24,15 @@
 ### A failed step stops the workflow
 
 - **A failed step stops the workflow unless `on_failure = "continue"`.** When
-  any job or array task of a step records a failure,
+  any job or array task records a failure or leaves no success marker,
   the next controller submits nothing, records
   `event=error reason=step_failed:<N>_<name>` in the run history, and fails
   (`swf status` shows the error). `add_workflow_step()` gained
   `on_failure = c("stop", "continue")`; `override_workflow_step()` and
   `swf override` gained `on_failure` / `--on-failure` for one submission.
   `load_workflow()` reports it for each step.
-  Jobs cancelled before launch or killed before writing a failure marker
-  can go undetected.
+  `swf status` lists missing results separately from recorded failures.
+  Rebuild existing workflows to enable completion checks.
 - When the defaults set `mail-user`, `create_workflow()` gives the controllers
   `mail-user` and `mail-type=FAIL`, so a stopped workflow mails the user.
 

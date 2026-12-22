@@ -63,6 +63,47 @@ function controller_lock {
   swf_lock "$SWF_RUN_DIR" || controller_error lock_timeout
 }
 
+# Expand the submitted Slurm indices, independent of map offsets and throttling.
+function find_missing_results {
+  local job="$1" spec="$2" part first last stride index id attempt
+  local -a parts
+  local -A pending=()
+  if [[ -z "$spec" ]]; then
+    pending[$job]=1
+  else
+    [[ "$spec" =~ ^([^%]+)(%[0-9]+)?$ ]] || controller_error invalid_option:array
+    spec="${BASH_REMATCH[1]}"
+    [[ "$spec" != *, ]] || controller_error invalid_option:array
+    IFS=, read -r -a parts <<< "$spec"
+    for part in "${parts[@]}"; do
+      [[ "$part" =~ ^([0-9]+)(-([0-9]+)(:([0-9]+))?)?$ ]] || controller_error invalid_option:array
+      first=$((10#${BASH_REMATCH[1]}))
+      last=$((10#${BASH_REMATCH[3]:-$first}))
+      stride=$((10#${BASH_REMATCH[5]:-1}))
+      (( first <= last && stride > 0 )) || controller_error invalid_option:array
+      for ((index=first; index<=last; index+=stride)); do
+        id="${job}_$index"
+        [[ -f "$SWF_RUN_DIR/success/$id" ]] || pending[$id]=1
+      done
+    done
+  fi
+
+  # afterany guarantees completion. Retry only unresolved paths for filesystem visibility.
+  for ((attempt=0; attempt<=5 && ${#pending[@]}; attempt++)); do
+    if (( attempt )); then sleep 0.2; fi
+    for id in "${!pending[@]}"; do
+      if [[ -f "$SWF_RUN_DIR/failed/$id" || -f "$SWF_RUN_DIR/success/$id" ]]; then
+        unset 'pending[$id]'
+      fi
+    done
+  done
+  MISSING_COUNT=${#pending[@]}
+  for id in "${!pending[@]}"; do
+    printf 'Missing result: %s\n' "$id"
+    : > "$SWF_RUN_DIR/missing/$id" || controller_error cannot_record_missing
+  done
+}
+
 function not_found {
   printf 'Step not found: %q\n' "$1" >&2
   controller_error "step_not_found:$(swf_history_value "$1")"
@@ -198,25 +239,29 @@ elif [[ "$SWF_MODE" == after ]]; then
 
   # A failed step stops the run unless its submission says on_failure=continue.
   # Check before claiming anything: pending messages stay pending.
+  swf_read "$SWF_FINISHED_FILE" || controller_error invalid_submission
+  find_missing_results "$SWF_FINISHED_JOB" "${SWF_VALUES[opt.array]:-}"
   FAILED_MARKERS=()
   for MARKER in "$SWF_RUN_DIR/failed/$SWF_FINISHED_JOB" "$SWF_RUN_DIR/failed/${SWF_FINISHED_JOB}_"*; do
     if [[ -f "$MARKER" ]]; then FAILED_MARKERS+=("$MARKER"); fi
   done
-  if (( ${#FAILED_MARKERS[@]} > 0 )); then
-    swf_read "$SWF_FINISHED_FILE" || controller_error invalid_submission
+  if (( ${#FAILED_MARKERS[@]} > 0 || MISSING_COUNT > 0 )); then
     ON_FAILURE="${SWF_VALUES[on_failure]:-stop}"
     if [[ "$ON_FAILURE" != stop && "$ON_FAILURE" != continue ]]; then
       printf 'Invalid key in %s: on_failure: must be stop or continue\n' "$SWF_FINISHED_FILE" >&2
       controller_error invalid_option:on_failure
     fi
-    printf 'Job %s of %s failed (%s marker(s)):\n' "$SWF_FINISHED_JOB" "$SWF_FINISHED_ID" "${#FAILED_MARKERS[@]}"
+    printf 'Job %s of %s failed (%s marker(s), %s missing):\n' \
+      "$SWF_FINISHED_JOB" "$SWF_FINISHED_ID" "${#FAILED_MARKERS[@]}" "$MISSING_COUNT"
     for MARKER in "${FAILED_MARKERS[@]}"; do
       printf '  failed/%s exit=%s\n' "${MARKER##*/}" "$(head -n 1 "$MARKER" 2>/dev/null || true)"
     done
     if [[ "$ON_FAILURE" == continue ]]; then
       printf 'on_failure=continue: the workflow goes on.\n'
     else
-      controller_error "step_failed:$SWF_FINISHED_ID" "failed=${#FAILED_MARKERS[@]}"
+      DETAILS=("failed=${#FAILED_MARKERS[@]}")
+      if (( MISSING_COUNT )); then DETAILS+=("missing=$MISSING_COUNT"); fi
+      controller_error "step_failed:$SWF_FINISHED_ID" "${DETAILS[@]}"
     fi
   fi
 

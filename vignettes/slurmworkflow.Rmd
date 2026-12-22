@@ -119,11 +119,17 @@ leaves `next` absent and uses build order.
 
 ### Failed steps
 
-**A recorded failure stops the workflow unless `on_failure = "continue"`.**
-Each job or array task writes a failure marker for a non-zero payload exit,
-a failed wrapper check or a trapped termination signal. Cancellation before
-launch or a forced kill before the marker is written can go undetected.
-When the next controller finds a marker it submits nothing and records
+**Every expected task must report success unless `on_failure = "continue"`.**
+Each job or array task creates one empty file in `success/` after a successful
+payload exit. The wrapper records non-zero exits, failed checks and trapped
+termination signals in `failed/`. Once Slurm finishes the entire step, the
+controller allows up to one second for missing results to appear on shared
+storage. It lists unresolved tasks in `missing/`, including tasks cancelled
+before launch. A success marker confirms the payload exit; a later scheduler
+failure or cancellation of a requeued task before its wrapper restarts can
+leave an earlier success visible.
+
+On failure or a missing result, the next controller submits nothing and records
 `event=error reason=step_failed:<N>_<name>` in the run history, `swf status`
 prints `Workflow stopped on error: ...`, and the controller job itself fails
 (Slurm mails you when `mail-user` is set). Guards such as a `stop()` in an R
@@ -141,8 +147,8 @@ wf <- add_workflow_step(
 )
 ```
 
-The failures are still recorded in the run's `failed/` directory and listed by
-`swf status`, and the next step runs. `step.swf` stores `on_failure=continue`;
+`swf status` still lists failed jobs and missing results, and the next step
+runs. `step.swf` stores `on_failure=continue`;
 the default (`stop`) is not written.
 
 ## Map over arguments
@@ -270,8 +276,7 @@ executions), `-a`/`--all` for every submission of the step, and `-r`/`--run`
 for another run. Use `swf help` or `swf <command> --help` for complete options.
 
 Run-specific state is under `swf.d/run/<run_id>/`; logs are under
-`log/<run_id>/`. A failing job or array task leaves a marker in the run's
-`failed/` directory, and the workflow stops after that step unless the step has
+`log/<run_id>/`. A failed job or missing result stops the workflow unless the step has
 `on_failure = "continue"` (see [Failed steps](#failed-steps)).
 
 Job names and log paths are a public, stable format: step jobs are named
