@@ -8,16 +8,17 @@ if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 2) ))
   exit 2
 fi
 
-# The next controller checks failed/<id> for payload and pre-flight failures.
+# The next controller expects a success or failure marker for each task.
 
 SWF_RUN_DIR=''
 SWF__FAILED_DONE=0
 SWF__PAYLOAD_PID=''
 if [[ -n "${SLURM_ARRAY_JOB_ID:-}" && -n "${SLURM_ARRAY_TASK_ID:-}" ]]; then
-  SWF__FAILED_ID="${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}"
+  SWF__RESULT_ID="${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}"
 else
-  SWF__FAILED_ID="${SLURM_JOB_ID:-unknown}"
+  SWF__RESULT_ID="${SLURM_JOB_ID:-unknown}"
 fi
+[[ "$SWF__RESULT_ID" =~ ^[0-9]+(_[0-9]+)?$ ]] || exit 1
 
 # Publish the failure before cleanup in case Slurm escalates to SIGKILL.
 function swf_record_failure {
@@ -26,12 +27,12 @@ function swf_record_failure {
   if (( ! SWF__FAILED_DONE )) && [[ -n "$SWF_RUN_DIR" && -d "$SWF_RUN_DIR" ]]; then
     dir="$SWF_RUN_DIR/failed"
     mkdir -p "$dir" 2>/dev/null
-    tmp="$dir/.${SWF__FAILED_ID}.tmp.$$"
-    if printf '%s\n' "$code" > "$tmp" 2>/dev/null && mv -f "$tmp" "$dir/$SWF__FAILED_ID"; then
+    tmp="$dir/.${SWF__RESULT_ID}.tmp.$$"
+    if printf '%s\n' "$code" > "$tmp" 2>/dev/null && mv -f "$tmp" "$dir/$SWF__RESULT_ID"; then
       SWF__FAILED_DONE=1
     else
       rm -f "$tmp" 2>/dev/null
-      printf 'swf: could not write failure marker %s\n' "$dir/$SWF__FAILED_ID" >&2
+      printf 'swf: could not write failure marker %s\n' "$dir/$SWF__RESULT_ID" >&2
     fi
   fi
 }
@@ -70,7 +71,7 @@ function swf_on_signal {
     fi
   fi
   swf_record_failure "$((128 + number))"
-  printf 'swf: job %s received SIG%s\n' "$SWF__FAILED_ID" "$name" >&2
+  printf 'swf: job %s received SIG%s\n' "$SWF__RESULT_ID" "$name" >&2
   if [[ -n "$SWF__PAYLOAD_PID" ]]; then
     # Allow cleanup traps to finish within Slurm's termination grace period.
     wait "$SWF__PAYLOAD_PID" 2>/dev/null
@@ -177,11 +178,16 @@ SWF__START_MS=''
 SWF__CPUS="${SLURM_CPUS_ON_NODE:-$(nproc 2>/dev/null || printf '?')}"
 
 # First log line: where the job runs and the CPUs Slurm gave it on that node.
-printf 'swf: job %s on node %s with %s cpu(s)\n' "$SWF__FAILED_ID" \
+printf 'swf: job %s on node %s with %s cpu(s)\n' "$SWF__RESULT_ID" \
   "${SLURMD_NODENAME:-$(hostname 2>/dev/null || printf '?')}" "$SWF__CPUS" >&2
 
 if (( $# >= 2 )); then
   SWF_RUN_DIR="$1/swf.d/run/$2"
+  # Slurm reuses the task number when a job is requeued.
+  if [[ -e "$SWF_RUN_DIR/success/$SWF__RESULT_ID" || -e "$SWF_RUN_DIR/failed/$SWF__RESULT_ID" ]]; then
+    rm -f "$SWF_RUN_DIR/success/$SWF__RESULT_ID" "$SWF_RUN_DIR/failed/$SWF__RESULT_ID" ||
+      swf_preflight_error 'cannot clear previous task result'
+  fi
 fi
 if (( $# != 4 )); then
   swf_preflight_error 'usage: job.sh <root> <run_id> <N>_<name> <submission>'
@@ -243,5 +249,9 @@ SWF__PAYLOAD_PID=''
 swf_report_time "$STATUS"
 if (( STATUS != 0 )); then
   swf_fail "$STATUS"
+fi
+if ! : > "$SWF_RUN_DIR/success/$SWF__RESULT_ID"; then
+  printf 'swf: cannot record success for %s\n' "$SWF__RESULT_ID" >&2
+  swf_fail 1
 fi
 exit 0

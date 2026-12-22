@@ -77,6 +77,8 @@ workflows/<wf>/
 │           ├── msg/override/<name>.swf
 │           ├── used/<ctrl_job>_next.swf, used/<ctrl_job>_override_<name>.swf
 │           ├── failed/<job_id>             (content: exit code)
+│           ├── success/<job_id>            (payload exited successfully)
+│           ├── missing/<job_id>            (controller found neither result)
 │           └── lock                        (exclusive file with owner and host)
 └── log/<run_id>/
     ├── controller.out
@@ -224,6 +226,8 @@ environment above, runs the payload in a child shell:
 `bash -e "$SWF__INSTRUCTIONS_SCRIPT"`. On a non-zero exit, writes
 `run/<id>/failed/<id>` (`<SLURM_ARRAY_JOB_ID>_<SLURM_ARRAY_TASK_ID>` for
 arrays, else `SLURM_JOB_ID`) containing the exit code, and exits with it.
+On success it creates `success/<id>`. The controller checks every expected
+result after `afterany` and treats missing results as failures.
 No hand-off: `job.sh` never calls `sbatch`. Round 2: pre-flight errors and
 TERM/INT/HUP (128 + signal) also write the marker; the payload runs in the
 background so that a trapped signal is handled at once.

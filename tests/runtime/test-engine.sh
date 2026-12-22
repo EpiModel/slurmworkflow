@@ -440,10 +440,78 @@ function test_exclusive_and_invalid {
   must "$WF/swf" stop
 }
 
+function test_missing_results {
+  case_init missing-array
+  new_workflow wf
+  write_step 1 work opt.array=1,4,9
+  write_step 2 after
+  start_workflow
+  must fake_slurm_run --one
+  last_job_for_step 1_work
+  must scancel "${STEP_JOB}_4"
+  local run="$WF/swf.d/run/$RUN_ID"
+  # A stale failure from an earlier attempt must not poison the retry.
+  printf '9\n' > "$run/failed/${STEP_JOB}_1"
+  run_scheduler
+  assert_file "$run/success/${STEP_JOB}_1"
+  assert_no_file "$run/failed/${STEP_JOB}_1"
+  assert_file "$run/success/${STEP_JOB}_9"
+  assert_file "$run/missing/${STEP_JOB}_4"
+  assert_grep 'reason=step_failed:1_work failed=0 missing=1' "$run/history"
+  assert_not_grep 'event=submit step=2_after' "$run/history"
+  assert_contains "$("$WF/swf" status)" "Missing results (1): ${STEP_JOB}_4"
+
+  case_init missing-single
+  new_workflow wf
+  write_step 1 work on_failure=continue
+  write_step 2 after
+  start_workflow
+  must fake_slurm_run --one
+  last_job_for_step 1_work
+  must scancel "$STEP_JOB"
+  run_scheduler
+  assert_file "$WF/swf.d/run/$RUN_ID/missing/$STEP_JOB"
+  assert_grep 'after' "$WF/runs"
+  assert_grep 'event=end' "$WF/swf.d/run/$RUN_ID/history"
+}
+
+function test_killed_wrapper {
+  case_init killed-wrapper
+  export TMPDIR="$CASE" FAKE_SLURM_KEEP_ENV=TMPDIR
+  new_workflow wf
+  write_step 1 work
+  write_payload 1 work <<'EOF'
+# Interrupt the wrapper while it waits for this payload.
+kill -KILL "$PPID"
+EOF
+  write_step 2 after
+  start_workflow
+  run_scheduler
+  last_job_for_step 1_work
+  local run="$WF/swf.d/run/$RUN_ID"
+  assert_no_file "$run/success/$STEP_JOB"
+  assert_no_file "$run/failed/$STEP_JOB"
+  assert_file "$run/missing/$STEP_JOB"
+  assert_grep 'reason=step_failed:1_work failed=0 missing=1' "$run/history"
+  assert_not_grep 'event=submit step=2_after' "$run/history"
+}
+
+function test_result_indices {
+  case_init result-indices
+  new_workflow wf
+  write_step 1 work 'opt.array=1,4-8:2,13%2'
+  start_workflow
+  local run="$WF/swf.d/run/$RUN_ID" index
+  for index in 1 4 6 8 13; do : > "$run/success/500_$index"; done
+  must bash "$WF/swf.d/controller.sh" "$WF" "$RUN_ID" after 1_work \
+    "$WF/swf.d/steps/1_work/step.swf" 500
+  assert_grep 'event=end' "$run/history"
+}
+
 function test_failed_step_stops {
   case_init failure-stops
   new_workflow wf
-  write_step 1 failer opt.array=0-1
+  write_step 1 failer opt.array=0-2%2
   cat > "$WF/swf.d/steps/1_failer/instructions.sh" <<'EOF'
 printf 'task %s ran\n' "$SLURM_ARRAY_TASK_ID" >> "$SWF_ROOT/runs"
 if [[ "$SLURM_ARRAY_TASK_ID" == 0 ]]; then
@@ -454,8 +522,13 @@ if [[ "$SLURM_ARRAY_TASK_ID" == 1 ]]; then exit 23; fi
 EOF
   write_step 2 after
   start_workflow
+  must fake_slurm_run --one
+  last_job_for_step 1_failer
+  : > "$WF/swf.d/run/$RUN_ID/success/${STEP_JOB}_1"
   run_scheduler
   last_job_for_step 1_failer
+  assert_no_file "$WF/swf.d/run/$RUN_ID/success/${STEP_JOB}_1"
+  assert_file "$WF/swf.d/run/$RUN_ID/success/${STEP_JOB}_2"
   MARKER="$WF/swf.d/run/$RUN_ID/failed/${STEP_JOB}_1"
   assert_file "$MARKER"
   assert_eq 23 "$(< "$MARKER")" 'failure exit code'
@@ -535,7 +608,7 @@ function test_payload_shell {
   write_step 2 replace
   write_step 3 after
   write_payload 1 isolated <<'EOF'
-[[ "$-" == *e* && -z "${SWF__FAILED_ID+x}" ]]
+[[ "$-" == *e* && -z "${SWF__RESULT_ID+x}" ]]
 [[ "$PAYLOAD_STARTUP" == "$BASHPID" && "$SWF_CUR_NAME" == isolated ]]
 cd /
 set -u
@@ -596,7 +669,7 @@ exit "$result"
 EOF
   local result status
   for result in 0 23; do
-    mkdir -p "$WF/swf.d/run/$result/failed"
+    mkdir -p "$WF/swf.d/run/$result/"{failed,success}
     status=0
     result="$result" SLURM_JOB_ID=500 /bin/bash "$WF/swf.d/job.sh" \
       "$WF" "$result" 1_notify "$WF/swf.d/steps/1_notify/step.swf" || status=$?
@@ -605,6 +678,7 @@ EOF
     rm "$WF/received"
   done
   assert_no_file "$WF/swf.d/run/0/failed/500"
+  assert_file "$WF/swf.d/run/0/success/500"
   assert_eq 23 "$(< "$WF/swf.d/run/23/failed/500")" 'failure marker after notifications'
 }
 
@@ -1445,6 +1519,9 @@ run_test 'overrides from two array tasks aggregate' test_aggregation_array_tasks
 run_test 'nasty option value is one sbatch argv element' test_nasty_option_value
 run_test 'exclusive replacement and reserved/invalid options' test_exclusive_and_invalid
 run_test 'failed step stops the run; messages stay pending; status error line' test_failed_step_stops
+run_test 'missing results after cancellation stop or continue by policy' test_missing_results
+run_test 'killed wrapper leaves a missing result and stops the run' test_killed_wrapper
+run_test 'result indices follow mixed ranges, stride and throttle' test_result_indices
 run_test 'on_failure=continue (step.swf and override) keeps going' test_on_failure_continue
 run_test 'live start refusal, stop, cancellation, and --force' test_stop_and_force
 run_test 'log -s/-t selects last job; pending messages in status' test_log_status

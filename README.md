@@ -86,11 +86,11 @@ delete them and rebuild them with 0.2.0.
 
 ### A failed step stops the workflow
 
-**By default, a failure recorded by any job or array task stops the workflow.**
-The job wrapper records payload errors and trapped termination signals.
-If the wrapper never starts or is killed before writing its marker, the
-controller can miss the failure and continue. The controller that
-finds the failure records `event=error reason=step_failed:<N>_<name>` in the run
+**By default, every job or array task must report success.** After Slurm
+finishes the step, the controller checks for a successful payload exit from
+each expected task. A recorded failure or a missing result (for example,
+cancellation before launch) stops the run. The controller
+records `event=error reason=step_failed:<N>_<name>` in the run
 history, prints it in `swf status`, and exits with an error, so that Slurm mails
 the user when `mail-user` is set (`create_workflow()` then sets
 `mail-type=FAIL` on the controllers).

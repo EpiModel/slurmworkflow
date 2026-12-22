@@ -167,12 +167,19 @@ exits 1.
   a `failed/` marker when the run directory is writable. On TERM, INT or HUP
   the wrapper signals its process group if it leads it, otherwise the child
   alone (INT becomes TERM). It records 128 plus the original signal number
-  before waiting for cleanup. Slurm controls the grace period. A job that
-  never starts or a wrapper killed before writing a marker can go undetected.
+  before waiting for cleanup. Slurm controls the grace period.
+- **Completion.** A wrapper clears its previous result on restart and creates
+  an empty `success/<job>` or `success/<array>_<task>` after a zero payload
+  exit. This confirms payload completion only. A requeue cancelled before
+  the wrapper restarts can leave a previous result visible.
 - **Failures stop the workflow** unless the submission has
   `on_failure=continue`. The next controller, before claiming any message,
-  looks for the finished job's `failed/` markers. If there is one, it records
-  `event=error reason=step_failed:<N>_<name> failed=<count>`, submits
+  checks the finished submission's `opt.array` indices (or the single job)
+  after `afterany`. It retries unresolved paths five times at 0.2 second
+  intervals and records remaining gaps in `missing/`. Any failure marker
+  takes precedence over success. For failures or gaps the controller records
+  `event=error reason=step_failed:<N>_<name> failed=<count>` with
+  `missing=<count>` when results are missing, submits
   nothing, leaves the pending messages in place, and exits 1. With
   `on_failure=continue` the failure is only recorded (`swf status` lists it)
   and the run goes on.
