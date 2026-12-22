@@ -4,14 +4,16 @@ if (length(args) != 1L || !nzchar(args[1]) || file.exists(args[1])) {
 }
 output <- args[1]
 pkgload::load_all(".")
-helper <- file.path(Sys.getenv("EPIMODELHPC_DIR", "../EpiModelHPC"), "R", "hpc_doctor.R")
-source(helper)
+partition <- Sys.getenv("SWF_TEST_PARTITION")
+if (!nzchar(partition)) stop("Set SWF_TEST_PARTITION to your Slurm partition.")
+setup <- Sys.getenv("SWF_TEST_R_SETUP")
+loader <- if (nzchar(setup)) readLines(setup) else character()
 stopifnot(dir.create(output))
 scripts <- file.path("tests", "live-slurm", c("run.sh", "verify.sh"))
 stopifnot(all(file.copy(scripts, output)))
 
 defaults <- list(
-  partition = Sys.getenv("SWF_TEST_PARTITION", "epimodel,short-cpu"),
+  partition = partition,
   `cpus-per-task` = 1, mem = "512M", time = "00:02:00"
 )
 build <- function(name, payload, options = NULL) {
@@ -34,32 +36,31 @@ build("notice", c(
   'echo "continued" >> "$events"'
 ), list(signal = "B:USR1@60"))
 
-setup <- Sys.getenv("SWF_TEST_R_SETUP")
-loader <- if (nzchar(setup)) readLines(setup) else c(
-  '. /projects/epimodel/spack/share/spack/setup-env.sh',
-  'spack load r@4.6.1'
-)
 build("cleanup", c(
   loader,
   'export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1',
-  swf_cleanup_r_workers(),
   'events="$SWF_RUN_DIR/events"',
+  'stop_worker() {',
+  '  kill -TERM "$worker" 2>/dev/null || :',
+  '  wait "$worker" || :',
+  '}',
   'finish() {',
   '  trap - TERM EXIT',
   '  echo "TERM $SECONDS" >> "$events"',
-  '  cleanup_r_workers',
-  '  wait "$worker" || :',
+  '  stop_worker',
   '  if kill -0 "$worker" 2>/dev/null; then echo alive >> "$events"; else echo gone >> "$events"; fi',
   '  echo "cleanup complete $SECONDS" >> "$events"',
   '  exit 0',
   '}',
   'setsid Rscript --vanilla -e \'writeLines(as.character(Sys.getpid()), file.path(Sys.getenv("SWF_RUN_DIR"), "worker")); Sys.sleep(45)\' &',
   'worker=$!',
+  'trap stop_worker EXIT',
   'for ((i=0;i<100;i++)); do [[ -s "$SWF_RUN_DIR/worker" ]] && break; sleep 0.1; done',
   '[[ "$(cat "$SWF_RUN_DIR/worker")" == "$worker" ]] || exit 34',
   'trap finish TERM',
   'echo "ready $SECONDS" >> "$events"',
   'echo "$SLURM_JOB_ID" > "$SWF_RUN_DIR/ready"',
   'wait "$worker" || :',
+  'trap - EXIT',
   'exit 35'
 ))

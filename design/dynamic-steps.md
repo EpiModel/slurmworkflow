@@ -1,7 +1,7 @@
 # Dynamic steps: implementation spec (branch `feature/dynamic-steps`)
 
 Status: agreed design, to implement. Backward compatibility is **not** a goal.
-The mock in `design/swfcalib_mock/` shows the files for a real workflow; where
+The mock in `design/calibration_mock/` shows a calibration workflow; where
 it and this spec disagree, this spec wins.
 
 ## Principles

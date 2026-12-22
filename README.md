@@ -325,6 +325,6 @@ workflows/my_analysis/
 See the package vignette and reference manual for the complete API.
 [`design/wrapper-contract.md`](https://github.com/EpiModel/slurmworkflow/blob/main/design/wrapper-contract.md) describes the files
 and conventions the engine relies on, for anyone writing a wrapper in another
-language or reading the workflow files directly. In the
-EpiModel ecosystem, [EpiModelHPC](https://github.com/EpiModel/EpiModelHPC)
-provides higher-level templates built on these primitives.
+language or reading the workflow files directly.
+
+We use slurmworkflow for simulation and calibration in EpiModel projects.

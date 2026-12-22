@@ -171,7 +171,7 @@ bash_write <- function(path, text) {
   ))
 }
 
-# a. swfcalib-like loop --------------------------------------------------------
+# a. Calibration loop ----------------------------------------------------------
 
 build_calib_loop <- function(workflows, out) {
   counter <- file.path(out, "iteration")
@@ -218,7 +218,7 @@ build_calib_loop <- function(workflows, out) {
   list(wf = wf, counter = counter, items = items, done = done)
 }
 
-test_that("a swfcalib-like loop resizes the map each iteration then exits", {
+test_that("a calibration loop resizes the map each iteration then exits", {
   rt <- local_swf_runtime()
   built <- build_calib_loop(rt$workflows, rt$out)
   wf <- built$wf
