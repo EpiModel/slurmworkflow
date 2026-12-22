@@ -151,12 +151,12 @@ exits 1.
 
 ## 4. Payload runtime
 
-- **Environment** (`--export=NONE`: nothing else is inherited; load modules
-  and set paths in the step's setup lines):
+- **Environment.** With `--export=NONE`, Slurm still supplies `SLURM_*`
+  variables and may load the user's login environment. Load modules and
+  set paths in the step's `setup_lines`. The engine sets:
   `SWF_ROOT`, `SWF_NAME`, `SWF_RUN_ID`, `SWF_RUN_DIR`, `SWF_LOG_DIR`,
   `SWF_CMD`, `SWF_CUR` (number), `SWF_CUR_NAME`, `SWF__CUR_DIR`,
-  `SWF__INSTRUCTIONS_SCRIPT`, `SWF_SUBMISSION`, plus Slurm's
-  (`SLURM_ARRAY_TASK_ID`, ...).
+  `SWF__INSTRUCTIONS_SCRIPT`, `SWF_SUBMISSION`.
 - **`$SWF_SUBMISSION` is the source of truth** for what this job was
   submitted with (the step's `step.swf` or a claimed override). Never read
   `step.swf` to learn the current array size, offset or options.
