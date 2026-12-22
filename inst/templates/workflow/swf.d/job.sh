@@ -8,9 +8,7 @@ if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 2) ))
   exit 2
 fi
 
-# Every non-zero exit of this script goes through swf_fail, which writes the
-# failed/<id> marker read by the next controller: payload errors, signals
-# (time limit, scancel) and pre-flight errors alike.
+# The next controller checks failed/<id> for payload and pre-flight failures.
 
 SWF_RUN_DIR=''
 SWF__FAILED_DONE=0
@@ -21,8 +19,8 @@ else
   SWF__FAILED_ID="${SLURM_JOB_ID:-unknown}"
 fi
 
-# Write failed/<id> atomically (once) when the run directory exists, then exit.
-function swf_fail {
+# Publish the failure before cleanup in case Slurm escalates to SIGKILL.
+function swf_record_failure {
   local code="$1" dir tmp
   if [[ ! "$code" =~ ^[0-9]+$ ]] || (( code == 0 )); then code=1; fi
   if (( ! SWF__FAILED_DONE )) && [[ -n "$SWF_RUN_DIR" && -d "$SWF_RUN_DIR" ]]; then
@@ -36,7 +34,11 @@ function swf_fail {
       printf 'swf: could not write failure marker %s\n' "$dir/$SWF__FAILED_ID" >&2
     fi
   fi
-  exit "$code"
+}
+
+function swf_fail {
+  swf_record_failure "$1"
+  exit "$1"
 }
 
 function swf_preflight_error {
@@ -44,28 +46,41 @@ function swf_preflight_error {
   swf_fail 1
 }
 
-# Slurm signals the job on a time limit or scancel. Forward the signal to the
-# payload (and to this job's process group when this script leads it), record
-# the failure, and exit with 128 + the signal number.
+# User signals interrupt wait but leave the exit decision to the payload.
+function swf_notify_payload {
+  SWF__NOTIFIED=1
+  if [[ -n "$SWF__PAYLOAD_PID" ]]; then
+    kill -s "$1" "$SWF__PAYLOAD_PID" 2>/dev/null || :
+  fi
+}
+trap 'swf_notify_payload USR1' USR1
+trap 'swf_notify_payload USR2' USR2
+
 function swf_on_signal {
   local name="$1" number="$2" forward="$1" pgid
-  trap '' TERM INT HUP
+  trap '' TERM INT HUP USR1 USR2
   # Background children of a non-interactive shell ignore INT: send TERM.
   [[ "$name" == INT ]] && forward=TERM
   if [[ -n "$SWF__PAYLOAD_PID" ]]; then
-    kill -s "$forward" "$SWF__PAYLOAD_PID" 2>/dev/null
     pgid="$(ps -o pgid= -p "$$" 2>/dev/null | tr -d ' ')"
     if [[ "$pgid" == "$$" ]]; then
       kill -s "$forward" -- "-$pgid" 2>/dev/null
+    else
+      kill -s "$forward" "$SWF__PAYLOAD_PID" 2>/dev/null
     fi
   fi
-  printf 'swf: job %s received SIG%s; payload stopped\n' "$SWF__FAILED_ID" "$name" >&2
+  swf_record_failure "$((128 + number))"
+  printf 'swf: job %s received SIG%s\n' "$SWF__FAILED_ID" "$name" >&2
+  if [[ -n "$SWF__PAYLOAD_PID" ]]; then
+    # Allow cleanup traps to finish within Slurm's termination grace period.
+    wait "$SWF__PAYLOAD_PID" 2>/dev/null
+  fi
   if [[ -n "$SWF__START_MS" ]]; then
-    # The payload is not reaped yet: its CPU time is unknown.
+    # Cancelled jobs may have incomplete timing data.
     swf_time_table "SIG$name" "$(swf_duration $(( $(swf_now_ms) - SWF__START_MS )))" '?' '?' '?'
   fi
   [[ -z "$SWF__TIMES_FILE" ]] || rm -f "$SWF__TIMES_FILE"
-  swf_fail $((128 + number))
+  exit $((128 + number))
 }
 trap 'swf_on_signal TERM 15' TERM
 trap 'swf_on_signal INT 2' INT
@@ -216,10 +231,14 @@ SWF__TIMES_FILE="$(mktemp "${TMPDIR:-/tmp}/swf-times.XXXXXX" 2>/dev/null)" || SW
 swf_child_times
 SWF__BASE_USER="$SWF__CHILD_USER" SWF__BASE_SYS="$SWF__CHILD_SYS"
 SWF__START_MS="$(swf_now_ms)"
-bash -e "$SWF__INSTRUCTIONS_SCRIPT" 0<&0 &
+"${BASH:-/bin/bash}" -e -- "$SWF__INSTRUCTIONS_SCRIPT" 0<&0 &
 SWF__PAYLOAD_PID=$!
-wait "$SWF__PAYLOAD_PID"
-STATUS=$?
+while :; do
+  SWF__NOTIFIED=0
+  wait "$SWF__PAYLOAD_PID"
+  STATUS=$?
+  (( SWF__NOTIFIED && STATUS > 128 )) || break
+done
 SWF__PAYLOAD_PID=''
 swf_report_time "$STATUS"
 if (( STATUS != 0 )); then

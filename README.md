@@ -86,9 +86,10 @@ delete them and rebuild them with 0.2.0.
 
 ### A failed step stops the workflow
 
-**A step fails when any of its jobs or array tasks exits with a non-zero
-status, is killed (time limit, `scancel`), or cannot start. By default, a failed
-step stops the workflow: the next step is not submitted.** The controller that
+**By default, a failure recorded by any job or array task stops the workflow.**
+The job wrapper records payload errors and trapped termination signals.
+If the wrapper never starts or is killed before writing its marker, the
+controller can miss the failure and continue. The controller that
 finds the failure records `event=error reason=step_failed:<N>_<name>` in the run
 history, prints it in `swf status`, and exits with an error, so that Slurm mails
 the user when `mail-user` is set (`create_workflow()` then sets
@@ -169,13 +170,18 @@ read logs:
 
 ### The step environment
 
-Jobs are submitted with `--export=NONE`: a step starts from a bare environment
-and inherits nothing from the shell that ran `swf start`. Load modules and set
+Jobs use `--export=NONE`. Slurm still passes `SLURM_*` variables and may load
+the site's login environment. Set up the software you need: load modules and set
 paths in the step itself (for example with `setup_lines`). The engine provides
 `SWF_ROOT`, `SWF_RUN_ID`, `SWF_RUN_DIR`, `SWF_CMD`, `SWF_CUR`, `SWF_CUR_NAME`,
 `SWF_SUBMISSION`, and the usual Slurm variables. State that belongs to one run
 (counters, flags, intermediate files) goes in `$SWF_RUN_DIR`: a restart is a new
 run and starts with an empty `$SWF_RUN_DIR`.
+
+The job runs `instructions.sh` in a separate Bash with `-e`. Use `exit 0`
+for early success. Only the controller and submission host need `sbatch`.
+For checkpointing, trap `USR1` or `USR2` in the payload before requesting
+notifications. See [the step payload contract](https://epimodel.github.io/slurmworkflow/articles/slurmworkflow.html#step-payload-contract).
 
 Functions given to `step_tmpl_do_call()` and `step_tmpl_map()` are serialized:
 pass every object they need through `args` or `MoreArgs`. A function defined in
