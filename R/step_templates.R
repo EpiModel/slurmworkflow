@@ -141,29 +141,27 @@ step_tmpl_map <- function(FUN, ..., MoreArgs = NULL, setup_lines = NULL,
   warn_global_function(FUN, "FUN", "MoreArgs")
   dots <- list(...)
   if (length(dots) == 0L) {
-    stop("`step_tmpl_map` requires at least one iterator.", call. = FALSE)
+    stop("`step_tmpl_map` requires at least one iterator.")
   }
   lengths <- vapply(dots, length, integer(1L))
   n_items <- unique(lengths)
   if (length(n_items) > 1L) {
-    stop("All the vectors in `...` must be of the same length", call. = FALSE)
+    stop("All the vectors in `...` must be of the same length")
   }
   if (n_items == 0L) {
-    stop("Map iterators must not be empty.", call. = FALSE)
+    stop("Map iterators must not be empty.")
   }
   if (length(max_array_size) != 1L || !is.numeric(max_array_size) ||
       is.na(max_array_size) || max_array_size < 1 ||
       (is.finite(max_array_size) && max_array_size != floor(max_array_size))) {
-    stop("`max_array_size` must be a positive whole number or `Inf`.",
-         call. = FALSE)
+    stop("`max_array_size` must be a positive whole number or `Inf`.")
   }
   throttle <- ""
   if (!is.null(array_throttle)) {
     if (length(array_throttle) != 1L || !is.numeric(array_throttle) ||
         !is.finite(array_throttle) || array_throttle < 1 ||
         array_throttle != floor(array_throttle)) {
-      stop("`array_throttle` must be NULL or a positive whole number.",
-           call. = FALSE)
+      stop("`array_throttle` must be NULL or a positive whole number.")
     }
     throttle <- paste0(
       "%", format(array_throttle, scientific = FALSE, trim = TRUE)
@@ -254,8 +252,7 @@ warn_global_function <- function(f, argument, pass_through) {
       "`", argument, "` is defined in the global environment and uses ",
       "objects defined there: ", paste0("`", used, "`", collapse = ", "),
       ". They will not exist when the step runs; pass them through `",
-      pass_through, "`.",
-      call. = FALSE
+      pass_through, "`."
     )
   }
   invisible(used)

@@ -5,7 +5,7 @@
 get_current_workflow_step <- function() {
   value <- Sys.getenv("SWF_CUR")
   if (!nzchar(value)) {
-    stop("The environment variable 'SWF_CUR' is not set.", call. = FALSE)
+    stop("The environment variable 'SWF_CUR' is not set.")
   }
   as.integer(value)
 }
@@ -17,7 +17,7 @@ get_current_workflow_step <- function() {
 get_current_workflow_step_name <- function() {
   value <- Sys.getenv("SWF_CUR_NAME")
   if (!nzchar(value)) {
-    stop("The environment variable 'SWF_CUR_NAME' is not set.", call. = FALSE)
+    stop("The environment variable 'SWF_CUR_NAME' is not set.")
   }
   value
 }
@@ -29,8 +29,7 @@ get_current_workflow_step_name <- function() {
 get_workflow_submission <- function() {
   path <- Sys.getenv("SWF_SUBMISSION")
   if (!nzchar(path)) {
-    stop("The environment variable 'SWF_SUBMISSION' is not set.",
-         call. = FALSE)
+    stop("The environment variable 'SWF_SUBMISSION' is not set.")
   }
   read_swf(path)
 }
@@ -100,22 +99,20 @@ override_workflow_step <- function(step, sbatch_opts = NULL, data = NULL,
   }
   if (!is.null(unset_opts)) {
     if (!is.character(unset_opts) || anyNA(unset_opts)) {
-      stop("`unset_opts` must be a character vector without missing values.",
-           call. = FALSE)
+      stop("`unset_opts` must be a character vector without missing values.")
     }
     args <- c(args, interleave_after_flag("--unset-opt", unset_opts))
   }
   if (!is.null(data)) {
     if (!is.list(data)) {
-      stop("`data` must be a named list.", call. = FALSE)
+      stop("`data` must be a named list.")
     }
     args <- c(args, named_swf_args(data, "--data"))
   }
   if (!is.null(on_failure)) {
     if (length(on_failure) != 1L || is.na(on_failure) ||
         !on_failure %in% c("stop", "continue")) {
-      stop("`on_failure` must be NULL, \"stop\", or \"continue\".",
-           call. = FALSE)
+      stop("`on_failure` must be NULL, \"stop\", or \"continue\".")
     }
     args <- c(args, "--on-failure", on_failure)
   }
@@ -144,7 +141,7 @@ named_swf_args <- function(x, flag) {
     return(character())
   }
   if (is.null(names(x)) || any(!nzchar(names(x))) || anyDuplicated(names(x))) {
-    stop("Command values must have unique, non-empty names.", call. = FALSE)
+    stop("Command values must have unique, non-empty names.")
   }
   prefix <- c("--opt" = "opt.", "--data" = "data.")[[flag]]
   values <- vapply(seq_along(x), function(i) {
@@ -167,15 +164,14 @@ named_swf_args <- function(x, flag) {
 set_map_size <- function(step, n) {
   if (length(n) != 1L || !is.numeric(n) || is.na(n) || !is.finite(n) ||
       n < 0 || n != floor(n)) {
-    stop("`n` must be a non-negative whole number.", call. = FALSE)
+    stop("`n` must be a non-negative whole number.")
   }
   wf_summary <- load_workflow()
   step_summary <- resolve_summary_step(wf_summary, step)
   data <- step_summary[["data"]]
   required <- c("map.n_items", "map.max_array_size")
   if (!all(required %in% names(data))) {
-    stop("The target is not a map step with complete map metadata.",
-         call. = FALSE)
+    stop("The target is not a map step with complete map metadata.")
   }
   if (n == 0) {
     return(override_workflow_step(step, skip = TRUE))
@@ -184,16 +180,15 @@ set_map_size <- function(step, n) {
   n_items <- as.numeric(data[["map.n_items"]])
   maximum <- as.numeric(data[["map.max_array_size"]])
   if (!is.finite(n_items) || !is.finite(maximum) || maximum < 1) {
-    stop("The map step has invalid size metadata.", call. = FALSE)
+    stop("The map step has invalid size metadata.")
   }
   if (n > n_items) {
-    stop("`n` cannot exceed `data.map.n_items` (", n_items, ").",
-         call. = FALSE)
+    stop("`n` cannot exceed `data.map.n_items` (", n_items, ").")
   }
 
   array <- step_summary[["sbatch_opts"]][["array"]]
   if (is.null(array)) {
-    stop("The map step has no array option.", call. = FALSE)
+    stop("The map step has no array option.")
   }
   throttle <- regmatches(array, regexpr("%[0-9]+$", array))
   if (length(throttle) == 0L) {
@@ -234,8 +229,7 @@ run_swf <- function(args) {
       dir.exists(resolved) || file.access(resolved, mode = 1L) != 0L) {
     stop(
       "`swf` not found at ", command, " (or not executable): set SWF_CMD, ",
-      "or run inside a workflow job.",
-      call. = FALSE
+      "or run inside a workflow job."
     )
   }
   output <- suppressWarnings(system2(
@@ -251,8 +245,7 @@ run_swf <- function(args) {
   if (status != 0L) {
     stop(
       "`", command, " ", paste(args, collapse = " "), "` failed with status ",
-      status, ":\n", paste(output, collapse = "\n"),
-      call. = FALSE
+      status, ":\n", paste(output, collapse = "\n")
     )
   }
   invisible(output)

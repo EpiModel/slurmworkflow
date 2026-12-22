@@ -19,8 +19,7 @@ swf__count <- function(value, what, where) {
     stop(
       "Map step ", swf__step_label, ": ", what, " must be a non-negative ",
       "integer, got \"", if (length(value) == 1L) value else "", "\" (",
-      where, ").",
-      call. = FALSE
+      where, ")."
     )
   }
   as.numeric(value)
@@ -33,7 +32,7 @@ swf__data <- function(key) {
   }
   if (is.na(value)) {
     stop("Map step ", swf__step_label, ": `", key, "` is missing from the ",
-         "submission ", swf__submission_path, ".", call. = FALSE)
+         "submission ", swf__submission_path, ".")
   }
   swf__count(value, paste0("`", key, "`"),
              paste0("submission ", swf__submission_path))
@@ -50,8 +49,7 @@ if (swf__maximum < 1 || swf__offset >= swf__total) {
     "Map step ", swf__step_label, ": invalid map data in the submission ",
     swf__submission_path, ": need 0 <= data.map.offset (", swf__offset,
     ") < data.map.total (", swf__total, ") and data.map.max_array_size (",
-    swf__maximum, ") >= 1.",
-    call. = FALSE
+    swf__maximum, ") >= 1."
   )
 }
 swf__n_items <- length(swf__tmpl_elts[["dots"]][[1L]])
@@ -59,8 +57,7 @@ if (swf__total > swf__n_items) {
   stop(
     "Map step ", swf__step_label, ": data.map.total (", swf__total,
     ") exceeds the number of map items (", swf__n_items, ") in the ",
-    "submission ", swf__submission_path, ".",
-    call. = FALSE
+    "submission ", swf__submission_path, "."
   )
 }
 
@@ -83,8 +80,7 @@ if (swf__task_count != swf__expected || swf__task_min != 0 ||
     " (offset ", swf__offset, ", total ", swf__total, ", max_array_size ",
     swf__maximum, "); got ", swf__task_count, " tasks numbered ",
     swf__task_min, "-", swf__task_max, " from array \"", swf__array,
-    "\" in the submission ", swf__submission_path, ".",
-    call. = FALSE
+    "\" in the submission ", swf__submission_path, "."
   )
 }
 
