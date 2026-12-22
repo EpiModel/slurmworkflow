@@ -13,3 +13,4 @@
 ^pkgdown$
 ^design$
 ^CLAUDE\.md$
+^tests/live-slurm$
