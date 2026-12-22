@@ -115,6 +115,12 @@ exits 1.
   note on stderr: prefer names), merges with the target's submission, applies the rules,
   validates, locks and writes atomically. Writing under `swf.d/run/` by hand
   is unsupported.
+- **Locks** are regular files created exclusively with Bash `noclobber`.
+  `swf.d/run/.start.lock` rejects concurrent starts immediately.
+  `swf.d/run/<id>/lock` serializes messages and controller decisions;
+  contenders wait up to 60 seconds by default. Each file records the
+  process number and host. Remove a stale file only after confirming the
+  owner is gone and the workflow is idle.
 - Arguments go to `swf` as separate argv elements. Use the language's argv
   API (`system2(cmd, shQuote(args))` in R, `subprocess.run([...])` in
   Python), never a joined string.

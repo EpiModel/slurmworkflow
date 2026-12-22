@@ -77,7 +77,7 @@ workflows/<wf>/
 │           ├── msg/override/<name>.swf
 │           ├── used/<ctrl_job>_next.swf, used/<ctrl_job>_override_<name>.swf
 │           ├── failed/<job_id>             (content: exit code)
-│           └── lock/                       (mkdir lock)
+│           └── lock                        (exclusive file with owner and host)
 └── log/<run_id>/
     ├── controller.out
     └── <N>_<name>_<job>_<task>.out        (sbatch --output pattern %A_%a)
@@ -173,7 +173,7 @@ else `current.swf`'s `id`):
     `--unset-opt k` removes it. `--data k=v` sets `data.k`. Values must not
     contain newlines.
   - Writes the full resolved file under the lock, prints its path.
-- Locking: `mkdir run/<id>/lock` with retries (sleep 0.1–1 s, give up after
+- Locking: create `run/<id>/lock` with Bash `noclobber` (retry every 0.2 s, give up after
   ~60 s with an error); removed with a trap. Used by `next`, `override` and
   by the controller's claim.
 

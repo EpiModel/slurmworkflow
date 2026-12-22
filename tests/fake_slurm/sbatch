@@ -156,7 +156,12 @@ fi
 # Reserve an id under a tiny scheduler-side lock. Directories are made visible
 # only after all metadata is complete.
 COUNTER_LOCK="$FAKE_SLURM_DIR/counter.lock"
-while ! mkdir "$COUNTER_LOCK" 2>/dev/null; do sleep 0.02; done
+deadline=$((SECONDS + 30))
+while ! (set -C; : > "$COUNTER_LOCK") 2>/dev/null; do
+  (( SECONDS < deadline )) || sbatch_error "timed out acquiring $COUNTER_LOCK"
+  sleep 0.02
+done
+trap 'rm -f "$COUNTER_LOCK"' EXIT
 COUNTER=999
 [[ -f "$FAKE_SLURM_DIR/counter" ]] && COUNTER="$(< "$FAKE_SLURM_DIR/counter")"
 [[ "$COUNTER" =~ ^[0-9]+$ ]] || COUNTER=999
@@ -166,10 +171,6 @@ mv "$FAKE_SLURM_DIR/.counter.tmp.$$" "$FAKE_SLURM_DIR/counter"
 TMP_DIR="$FAKE_SLURM_DIR/jobs/.tmp.${JOB_ID}.$$"
 JOB_DIR="$FAKE_SLURM_DIR/jobs/$JOB_ID"
 
-function release_counter {
-  rmdir "$COUNTER_LOCK" 2>/dev/null || true
-}
-trap release_counter EXIT
 mkdir "$TMP_DIR"
 
 printf 'PENDING\n' > "$TMP_DIR/state"
@@ -215,9 +216,6 @@ elif [[ ${OPTS[--dependency]+present} ]] && [[ -n "${OPTS[--dependency]}" ]]; th
 fi
 
 mv "$TMP_DIR" "$JOB_DIR"
-release_counter
-trap - EXIT
-
 if [[ ${OPTS[--parsable]+present} ]]; then
   printf '%s\n' "$JOB_ID"
 else

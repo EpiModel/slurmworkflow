@@ -22,7 +22,7 @@ SWF_START_LOCK=''
 function swf_exit {
   swf_unlock
   if [[ -n "$SWF_START_LOCK" ]]; then
-    rmdir "$SWF_START_LOCK" 2>/dev/null || true
+    rm -f "$SWF_START_LOCK"
     SWF_START_LOCK=''
   fi
 }
@@ -258,7 +258,7 @@ function cmd_start {
   # that is not executable (`bash swf start` still works): restore the bit.
   [[ -x "$SWF_ROOT/swf" ]] || chmod +x "$SWF_ROOT/swf" 2>/dev/null || true
   mkdir -p "$SWF_ROOT/swf.d/run"
-  if ! mkdir "$SWF_ROOT/swf.d/run/.start.lock" 2>/dev/null; then
+  if ! swf_try_lock "$SWF_ROOT/swf.d/run/.start.lock"; then
     swf_error "another swf start is running (remove $SWF_ROOT/swf.d/run/.start.lock if it is not)"
     return 1
   fi

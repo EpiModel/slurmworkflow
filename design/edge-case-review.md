@@ -29,7 +29,7 @@ bar is "fails clearly", not "cannot fail".
 
 | # | Finding | Fix |
 |---|---|---|
-| B1 | A stale `lock/` (killed job): 62 s stall, then the controller dies with no `event=error`. | `controller_error lock_timeout`. The message says a job may have been killed, how to check, and to remove the lock. |
+| B1 | A stale `lock` (killed job): 62 s stall, then the controller dies with no `event=error`. | `controller_error lock_timeout`. The message says a job may have been killed, how to check, and to remove the lock. |
 | B2 | Controller error reasons carry no detail (`step_not_found`, `sbatch_failed`). | `reason=step_not_found:<value>`, and the controller log keeps sbatch's stderr. |
 | B3 | Map runtime without valid `data.map.*`: `subscript out of bounds` / `missing value where TRUE/FALSE`. | Validate the three keys up front; name the submission file. |
 | B4 | `SWF_CMD` not found: `error in running command`. | Check the file exists; the message names `SWF_CMD`. |
@@ -38,7 +38,7 @@ bar is "fails clearly", not "cannot fail".
 | B7 | Misattributed messages: `next_step=TRUE` reported as `step_name`; 300-character names give a raw `ENAMETOOLONG`; `wf_name` is never validated (`"a/b"`, `""`). | Name the argument; cap name length at 64; validate `wf_name` like step names. |
 | B8 | `swf status` aborts on an `squeue` error and hides the failed jobs. A failed first `sbatch` leaves a phantom current run. `swf stop` ignores `scancel` failures. | Tolerate and report; no current run until the controller is accepted; report failed cancels. |
 | B9 | `swf next` silently replaces a pending next with a different value. | Write a `replace` event to `history` and a warning to stderr (the old engine warned). |
-| B10 | Two `swf start` launched in parallel both succeed. | `mkdir` lock around start. |
+| B10 | Two `swf start` launched in parallel both succeed. | Exclusive `noclobber` file around start. |
 
 ## C. Document only (behaviour is right, users must know it)
 

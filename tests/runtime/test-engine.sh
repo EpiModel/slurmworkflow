@@ -1260,8 +1260,7 @@ function test_stale_lock_timeout {
   new_workflow wf
   write_step 1 one
   start_workflow
-  mkdir "$WF/swf.d/run/$RUN_ID/lock"
-  printf 'pid=999999 host=deadnode\n' > "$WF/swf.d/run/$RUN_ID/lock/owner"
+  printf 'pid=999999 host=deadnode\n' > "$WF/swf.d/run/$RUN_ID/lock"
   export SWF_LOCK_TIMEOUT=1 FAKE_SLURM_KEEP_ENV=SWF_LOCK_TIMEOUT
   SECONDS=0
   run_scheduler
@@ -1274,6 +1273,8 @@ function test_stale_lock_timeout {
   # A message command gives the same advice.
   if "$WF/swf" next one > /dev/null 2> "$CASE/next.err"; then fail 'next took a stale lock'; fi
   assert_grep 'if no job of this run is running, remove it' "$CASE/next.err"
+  assert_grep 'pid=999999 host=deadnode' "$CASE/next.err"
+  assert_eq 'pid=999999 host=deadnode' "$(< "$WF/swf.d/run/$RUN_ID/lock")"
 }
 
 function test_failed_first_sbatch {
@@ -1299,11 +1300,12 @@ function test_start_lock {
   case_init start-lock
   new_workflow wf
   write_step 1 one
-  mkdir -p "$WF/swf.d/run/.start.lock"
+  mkdir -p "$WF/swf.d/run"
+  printf 'another starter\n' > "$WF/swf.d/run/.start.lock"
   if "$WF/swf" start > /dev/null 2> "$CASE/start.err"; then fail 'start ignored the start lock'; fi
   assert_grep 'another swf start is running' "$CASE/start.err"
-  [[ -d "$WF/swf.d/run/.start.lock" ]] || fail 'the other start lock was removed'
-  rmdir "$WF/swf.d/run/.start.lock"
+  assert_eq 'another starter' "$(< "$WF/swf.d/run/.start.lock")"
+  rm "$WF/swf.d/run/.start.lock"
   start_workflow
   [[ ! -e "$WF/swf.d/run/.start.lock" ]] || fail 'start lock left behind'
   # Two concurrent starts: exactly one wins.
@@ -1429,6 +1431,9 @@ function run_test {
     printf '[  FAILED  ] %s\n' "$name"
   fi
 }
+
+# Allow the standalone contention diagnostics to reuse these fixtures.
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi
 
 run_test 'fake Slurm: arrays, argv, dependencies, export, output, cancellation' test_fake_slurm_unit
 run_test 'linear workflow runs to end; steps/runs/status' test_linear_run
