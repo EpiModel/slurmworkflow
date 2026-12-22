@@ -58,9 +58,11 @@ The error stops the controller (`invalid_submission`) or `swf`.
   static `next` names an existing step; `on_failure` values are valid;
   `workflow.swf` and `sbatch_rules.swf` exist; every `opt.*` passes the option
   rules below.
-- `instructions.sh` is a bash script run as `bash -e instructions.sh` from
-  the directory `swf start` ran in. Any extra files a template needs live in
-  the step directory.
+- `job.sh` launches `instructions.sh` in a child using the job's Bash
+  executable with `-e`, inherited standard input and exported variables
+  (including `BASH_ENV` if set). The child starts in the submission working
+  directory. Use `exit`, never a top-level `return`. Any extra files a
+  template needs live in the step directory.
 
 ### `workflow.swf`
 
@@ -152,12 +154,15 @@ exits 1.
 - **`$SWF_SUBMISSION` is the source of truth** for what this job was
   submitted with (the step's `step.swf` or a claimed override). Never read
   `step.swf` to learn the current array size, offset or options.
-- **Exit status is the only failure signal.** Any non-zero exit writes a
-  `failed/` marker, including kills (time limit, `scancel`: `job.sh` traps
-  TERM, INT and HUP) and pre-flight errors of `job.sh` (missing instructions,
-  run directory or step). A payload that catches its own error and exits 0 is
-  a success to the engine. Make wrapper runtimes exit non-zero on any uncaught
-  error.
+- **Notifications.** `job.sh` forwards USR1 and USR2 to the running payload
+  only and resumes waiting for its exit status. The payload must trap any
+  warning it wants to survive. No notifications are queued before launch.
+- **Failures.** A non-zero payload exit or a failed pre-flight check writes
+  a `failed/` marker when the run directory is writable. On TERM, INT or HUP
+  the wrapper signals its process group if it leads it, otherwise the child
+  alone (INT becomes TERM). It records 128 plus the original signal number
+  before waiting for cleanup. Slurm controls the grace period. A job that
+  never starts or a wrapper killed before writing a marker can go undetected.
 - **Failures stop the workflow** unless the submission has
   `on_failure=continue`. The next controller, before claiming any message,
   looks for the finished job's `failed/` markers. If there is one, it records

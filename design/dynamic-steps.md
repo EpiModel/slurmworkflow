@@ -1,7 +1,7 @@
 # Dynamic steps: implementation spec (branch `feature/dynamic-steps`)
 
 Status: agreed design, to implement. Backward compatibility is **not** a goal.
-The mock in `design/swfcalib_mock/` shows the files for a real workflow; where
+The mock in `design/calibration_mock/` shows a calibration workflow; where
 it and this spec disagree, this spec wins.
 
 ## Principles
@@ -288,7 +288,7 @@ background so that a trapped signal is handled at once.
 - Removed: `make_sbatch_lines`, `make_sbatch_statement`, `simple_brew` use
   for `#SBATCH`, `workflow.yaml`, `start_workflow.sh`, `step.sh`,
   `archive_old_logs` (logs are per run now).
-- Docs: README, vignette, NEWS (`slurmworkflow 0.2.0`), CLAUDE.md, roxygen
+- Docs: README, vignette, NEWS (`slurmworkflow 0.2.0`), AGENTS.md, roxygen
   (RoxygenNote stays 7.3.2: run roxygen through the project renv, which has
   roxygen2 7.3.2).
 

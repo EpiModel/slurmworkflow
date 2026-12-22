@@ -13,16 +13,26 @@
 - `swf start` restores the executable bit of `swf` when it was lost (workflow
   built on Windows or copied without permissions); use `bash swf start` then.
 
+### Step payloads
+
+- Each `instructions.sh` runs in a separate Bash with `-e` and the job's
+  standard input. `exit 0` ends the payload successfully. Replace top-level
+  `return` with `exit`. Rebuild existing workflows to pick up the wrapper.
+- The job wrapper forwards `USR1` and `USR2` to the payload and resumes
+  waiting. On termination it records the failure before waiting for cleanup.
+
 ### A failed step stops the workflow
 
 - **A failed step stops the workflow unless `on_failure = "continue"`.** When
-  any job or array task of a step exits non-zero, is killed, or cannot start,
+  any job or array task of a step records a failure,
   the next controller submits nothing, records
   `event=error reason=step_failed:<N>_<name>` in the run history, and fails
   (`swf status` shows the error). `add_workflow_step()` gained
   `on_failure = c("stop", "continue")`; `override_workflow_step()` and
   `swf override` gained `on_failure` / `--on-failure` for one submission.
   `load_workflow()` reports it for each step.
+  Jobs cancelled before launch or killed before writing a failure marker
+  can go undetected.
 - When the defaults set `mail-user`, `create_workflow()` gives the controllers
   `mail-user` and `mail-type=FAIL`, so a stopped workflow mails the user.
 

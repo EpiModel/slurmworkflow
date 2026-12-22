@@ -12,4 +12,5 @@
 ^docs$
 ^pkgdown$
 ^design$
-^CLAUDE\.md$
+^AGENTS\.md$
+^tests/live-slurm$

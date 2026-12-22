@@ -10,8 +10,8 @@ bar is "fails clearly", not "cannot fail".
 
 | # | Finding | Found by | Fix |
 |---|---|---|---|
-| A1 | `swf next 3` / `swf override 2` reject numbers, though the spec and the R docs accept them. swfcalib's `cur + 2` / `cur - 1` jumps fail, and the run continues in build order. | all four | Resolve all-digit references in `cmd_next` / `cmd_override`, as `start` and `log` already do. |
-| A2 | A failed step no longer stops the workflow: the next controller is already queued with `afterany`. `step_tmpl_renv_restore`'s wrong-branch guard and every `stop()` guard become no-ops. | downstream | **Decision needed**, see section E. |
+| A1 | `swf next 3` / `swf override 2` reject numbers, though the spec and the R docs accept them. Relative jumps such as `cur + 2` / `cur - 1` fail, and the run continues in build order. | all four | Resolve all-digit references in `cmd_next` / `cmd_override`, as `start` and `log` already do. |
+| A2 | A failed step no longer stops the workflow: the next controller is already queued with `afterany`. A branch check or `stop()` in a setup step no longer prevents later submissions. | downstream | **Decision needed**, see section E. |
 | A3 | No `failed/` marker when a payload is killed (time limit, SIGTERM) or `job.sh` fails before the payload starts (missing `instructions.sh`, run directory, step). | engine, wrapper | `job.sh`: trap TERM/INT/HUP and route every non-zero exit through one `swf_fail` that writes the marker. |
 | A4 | An `squeue` error (purged id, slurmctld hiccup) makes `swf start` think the live run is dead. It starts a second chain that `swf stop` cannot cancel. | engine | An unknown queue state counts as live. Say so, and point to `--force`. |
 | A5 | A map `FUN` overriding its own step (`set_map_size`, `override_workflow_step`) drops the pending continuation's `repeat=1`, so the remaining slices never run. | R API | `swf override` keeps `repeat=1` when the pending base has it, unless `--reset`. |
@@ -44,7 +44,7 @@ bar is "fails clearly", not "cannot fail".
 
 - Job names are `<wf>_<N>_<name>` and `<wf>_ctrl`; logs are
   `log/<run_id>/<N>_<name>_<job>_<task>.out`. Public API, stated in the README.
-  The old `_step<N>` patterns (EpiModelHPC doctor, project scripts) match
+  The old `_step<N>` patterns in monitoring scripts match
   nothing now.
 - Every `swf start` is a new run, with fresh `run/<id>/` and `log/<id>/`.
 - Overrides aggregate, and slices of the same wave inherit the wave's override
@@ -71,8 +71,7 @@ bar is "fails clearly", not "cannot fail".
 
 Today every failure is recorded (`failed/`, `swf status`), and the next step
 runs anyway. The 0.1 engine stopped by accident, when the last array task
-failed. Downstream code (`step_tmpl_renv_restore`, AIDSvu, swfcalib's jump
-logic) relies on "a failure stops the workflow".
+failed. Setup checks and calibration loops rely on a failure stopping the workflow.
 
 Proposal: `on_failure` per step, default `stop`. The next controller checks
 the finished job's `failed/` markers. If there is one, it writes

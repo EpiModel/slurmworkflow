@@ -528,8 +528,111 @@ EOF
   assert_not_grep 'step=3_never' "$WF/swf.d/run/$RUN_ID/history"
 }
 
+function test_payload_shell {
+  case_init payload-shell
+  new_workflow wf
+  write_step 1 isolated
+  write_step 2 replace
+  write_step 3 after
+  write_payload 1 isolated <<'EOF'
+[[ "$-" == *e* && -z "${SWF__FAILED_ID+x}" ]]
+[[ "$PAYLOAD_STARTUP" == "$BASHPID" && "$SWF_CUR_NAME" == isolated ]]
+cd /
+set -u
+PATH=/missing
+SWF_RUN_DIR=/missing
+sbatch() { exit 91; }
+exit 0
+EOF
+  write_payload 2 replace <<'EOF'
+exec /bin/bash -c 'printf "replaced\n" >> "$SWF_ROOT/runs"'
+EOF
+  printf 'PAYLOAD_STARTUP=$BASHPID\n' > "$CASE/startup"
+  export BASH_ENV="$CASE/startup" FAKE_SLURM_KEEP_ENV=BASH_ENV
+  start_workflow
+  run_scheduler
+  assert_grep replaced "$WF/runs"
+  assert_grep after "$WF/runs"
+}
+
+function test_payload_interpreter {
+  case_init payload-interpreter
+  new_workflow wf
+  write_step 1 input
+  write_payload 1 input <<'EOF'
+read -r value
+printf '%s\n' "$value" > "$SWF_ROOT/input"
+return 0
+EOF
+  mkdir -p "$WF/swf.d/run/test/failed" "$CASE/bin"
+  printf '#!/bin/sh\nexit 91\n' > "$CASE/bin/bash"
+  chmod +x "$CASE/bin/bash"
+  local status=0
+  SLURM_JOB_ID=500 PATH="$CASE/bin:$ORIGINAL_PATH" /bin/bash "$WF/swf.d/job.sh" \
+    "$WF" test 1_input "$WF/swf.d/steps/1_input/step.swf" <<< 'from stdin' || status=$?
+  assert_eq 'from stdin' "$(< "$WF/input")" 'interpreter and standard input'
+  (( status != 0 )) || fail 'top-level return succeeded'
+  assert_eq "$status" "$(< "$WF/swf.d/run/test/failed/500")" 'return failure marker'
+}
+
+function test_payload_notifications {
+  case_init payload-notifications
+  new_workflow wf
+  write_step 1 notify
+  write_payload 1 notify <<'EOF'
+for signal in USR1 USR2; do
+  received=''
+  trap 'received=USR1' USR1
+  trap 'received=USR2' USR2
+  kill -s "$signal" "$PPID"
+  for ((i=0; i<100; i++)); do
+    [[ -n "$received" ]] && break
+    sleep 0.02
+  done
+  [[ "$received" == "$signal" ]]
+  printf '%s\n' "$received" >> "$SWF_ROOT/received"
+done
+exit "$result"
+EOF
+  local result status
+  for result in 0 23; do
+    mkdir -p "$WF/swf.d/run/$result/failed"
+    status=0
+    result="$result" SLURM_JOB_ID=500 /bin/bash "$WF/swf.d/job.sh" \
+      "$WF" "$result" 1_notify "$WF/swf.d/steps/1_notify/step.swf" || status=$?
+    assert_eq "$result" "$status" 'payload status after notifications'
+    assert_eq $'USR1\nUSR2' "$(< "$WF/received")" 'both notifications delivered'
+    rm "$WF/received"
+  done
+  assert_no_file "$WF/swf.d/run/0/failed/500"
+  assert_eq 23 "$(< "$WF/swf.d/run/23/failed/500")" 'failure marker after notifications'
+}
+
+function test_payload_cleanup {
+  case_init payload-cleanup
+  new_workflow wf
+  write_step 1 cleanup
+  write_payload 1 cleanup <<'EOF'
+sleep 5 &
+worker=$!
+trap 'kill "$worker"; wait "$worker" || :; sleep 0.2; printf "cleaned\n" > "$SWF_ROOT/cleanup"; exit 0' TERM
+trap 'printf "done\n" >> "$SWF_ROOT/cleanup"' EXIT
+kill -TERM "$PPID"
+for ((i=0; i<100; i++)); do sleep 0.02; done
+EOF
+  mkdir -p "$WF/swf.d/run/test/failed"
+  local status=0
+  SLURM_JOB_ID=500 /bin/bash "$WF/swf.d/job.sh" "$WF" test 1_cleanup \
+    "$WF/swf.d/steps/1_cleanup/step.swf" || status=$?
+  assert_eq 143 "$status" 'termination wins over a successful cleanup'
+  assert_eq $'cleaned\ndone' "$(< "$WF/cleanup")" 'cleanup finished before job exit'
+  assert_eq 143 "$(< "$WF/swf.d/run/test/failed/500")" 'termination marker'
+}
+
 function test_term_kill_marker {
   case_init term-kill
+  mkdir -p "$CASE/tmp"
+  export TMPDIR="$CASE/tmp" FAKE_SLURM_KEEP_ENV=TMPDIR
   new_workflow wf
   write_step 1 slow
   write_payload 1 slow <<'EOF'
@@ -555,7 +658,7 @@ EOF
   local KILLED
   KILLED="$(tail -n 1 "$WF/log/$RUN_ID/1_slow_${STEP_JOB}_4294967294.out")"
   [[ "$KILLED" =~ ^swf:\ SIGTERM\ +[0-9.]+s\ +\?\ +\?\ +2\ +\?$ ]] || fail "killed time values: $KILLED"
-  assert_eq 0 "$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'swf-times.*' -newer "$MARKER" 2>/dev/null | wc -l)" 'times file removed'
+  assert_eq 0 "$(find "$TMPDIR" -maxdepth 1 -name 'swf-times.*' | wc -l)" 'times file removed'
 }
 
 # The last log line reports elapsed, user and system time, like system.time.
@@ -564,7 +667,8 @@ function test_payload_time {
   new_workflow wf
   write_step 1 busy
   write_payload 1 busy <<'EOF'
-end=$((SECONDS + 1))
+# The first SECONDS tick can be immediate. Wait for one full second after it.
+end=$((SECONDS + 2))
 while (( SECONDS < end )); do :; done
 exit 3
 EOF
@@ -1345,6 +1449,10 @@ run_test 'cyclic skip stops at loop bound' test_skip_loop_bound
 run_test 'first-step override and numeric/name selectors' test_first_step_override_and_selectors
 run_test 'override from/reset and .swf validation' test_from_reset_and_parser
 run_test 'TERM-killed payload writes marker 143 and stops the run' test_term_kill_marker
+run_test 'payload shell isolates state and reads BASH_ENV' test_payload_shell
+run_test 'payload uses the job Bash, preserves stdin and rejects top-level return' test_payload_interpreter
+run_test 'payload receives USR1 and USR2 and controls exit status' test_payload_notifications
+run_test 'payload cleanup finishes before the job exits' test_payload_cleanup
 run_test 'payload time line: exit code, elapsed, user, system' test_payload_time
 run_test 'pre-flight failures write a marker' test_preflight_marker
 run_test 'controller after mode takes the finished job id' test_controller_arguments
