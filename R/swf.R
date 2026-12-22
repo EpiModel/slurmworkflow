@@ -88,7 +88,7 @@ write_swf <- function(x, path) {
   }, character(1L))
   lines <- c("#!swf-v1", paste0(keys, "=", values))
 
-  directory <- dirname(path)
+  directory <- dirname(path.expand(path))
   if (!dir.exists(directory)) {
     stop("The destination directory does not exist: ", directory,
          call. = FALSE)
@@ -100,11 +100,11 @@ write_swf <- function(x, path) {
   connection <- file(temporary, open = "wb")
   on.exit({
     close(connection)
-    unlink(temporary)
+    unlink(temporary, expand = FALSE)
   })
   writeBin(charToRaw(paste0(paste0(lines, collapse = "\n"), "\n")), connection)
   close(connection)
-  on.exit(unlink(temporary))
+  on.exit(unlink(temporary, expand = FALSE))
 
   if (!file.rename(temporary, path)) {
     stop("Could not atomically replace the SWF file: ", path, call. = FALSE)

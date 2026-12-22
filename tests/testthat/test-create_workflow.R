@@ -14,6 +14,8 @@ test_that("create_workflow writes the engine and resolved SWF files", {
 
   expect_true(dir.exists(root))
   expect_true(file.exists(file.path(root, "swf")))
+  expect_false(dir.exists(file.path(root, "workflow")))
+  expect_true(dir.exists(file.path(root, "swf.d", "steps")))
   expect_setequal(
     list.files(file.path(root, "swf.d")),
     c("lib.sh", "controller.sh", "job.sh", "workflow.swf",
@@ -139,13 +141,45 @@ test_that("create_workflow makes the swf command executable", {
   )
 })
 
-test_that("create_wf_dir copies the template contents, not the directory", {
-  root <- file.path(withr::local_tempdir(), "wf")
-  create_wf_dir(list(root = root))
+test_that("a failed workflow write removes only the new root and allows retry", {
+  directory <- withr::local_tempdir()
+  common <- file.path(directory, "runs[1]")
+  sibling <- file.path(directory, "runs1", "demo")
+  dir.create(file.path(sibling, "swf.d"), recursive = TRUE)
+  writeLines("keep", file.path(sibling, "data"))
+  other_temp <- file.path(sibling, "swf.d", paste0(".workflow.swf.tmp.", Sys.getpid()))
+  writeLines("unrelated", other_temp)
 
-  expect_true(file.exists(file.path(root, "swf")))
-  expect_false(dir.exists(file.path(root, "workflow")))
-  expect_true(dir.exists(file.path(root, "swf.d", "steps")))
-  expect_equal(file.access(file.path(root, "swf"), mode = 1L)[[1]], 0L)
-  expect_error(create_wf_dir(list(root = root)), "already exists")
+  expect_error(create_workflow("demo", list(partition = "a\nb"), common),
+               "newlines")
+  expect_false(file.exists(file.path(common, "demo")))
+  expect_identical(readLines(file.path(sibling, "data")), "keep")
+  wf <- create_workflow("demo", list(partition = "compute"), common)
+  expect_identical(load_workflow(wf$root), wf)
+  expect_identical(readLines(other_temp), "unrelated")
+})
+
+test_that("an incomplete template leaves no workflow directory", {
+  skip_if_not_installed("testthat", "3.2.0")
+  directory <- withr::local_tempdir()
+  dir.create(file.path(directory, "workflow"))
+  writeLines("partial", file.path(directory, "workflow", "swf"))
+  local_mocked_bindings(get_templates_dir = function() directory)
+  expect_error(create_workflow("demo", list(partition = "compute"), directory),
+               "Failed to copy")
+  expect_false(file.exists(file.path(directory, "demo")))
+})
+
+test_that("failed directory creation leaves existing files and workflows intact", {
+  directory <- withr::local_tempdir()
+  existing <- file.path(directory, "file")
+  writeLines("keep", existing)
+  opts <- list(partition = "compute")
+  expect_error(create_workflow("file", opts, directory), "already exists")
+  expect_error(create_workflow("demo", opts, existing), "Could not create")
+  expect_identical(readLines(existing), "keep")
+
+  wf <- create_workflow("demo", opts, directory)
+  expect_error(create_workflow("demo", opts, directory), "already exists")
+  expect_identical(load_workflow(wf$root), wf)
 })

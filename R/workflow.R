@@ -46,7 +46,9 @@ create_workflow <- function(wf_name, default_sbatch_opts,
 
   wf_summary <- new_summary(file.path(wf_common_dir, wf_name), sbatch_opts)
   check_legacy_workflow(wf_summary[["root"]])
-  create_wf_dir(wf_summary)
+  root <- create_build_dir(wf_summary[["root"]], recursive = TRUE)
+  on.exit(unlink(root, recursive = TRUE, expand = FALSE))
+  copy_workflow_template(root)
   swf_dir <- file.path(wf_summary[["root"]], "swf.d")
 
   workflow_values <- list()
@@ -73,7 +75,9 @@ create_workflow <- function(wf_name, default_sbatch_opts,
   rules[["reserved"]] <- paste(get_reserved_sbatch_opts(), collapse = " ")
   write_swf(rules, file.path(swf_dir, "sbatch_rules.swf"))
 
-  load_workflow(wf_summary[["root"]])
+  wf_summary <- load_workflow(wf_summary[["root"]])
+  on.exit(NULL)
+  wf_summary
 }
 
 #' Add a Step to an Existing Workflow
@@ -166,14 +170,9 @@ add_workflow_step <- function(wf_summary, step_tmpl,
   )
   wf_summary[["steps"]][[number]] <- step
 
-  step_dir <- create_step_dir(wf_summary)
-  step_complete <- FALSE
-  on.exit({
-    if (!step_complete && dir.exists(step_dir)) {
-      unlink(step_dir, recursive = TRUE)
-    }
-  }, add = TRUE)
   wf_vars <- make_wf_vars(wf_summary)
+  step_dir <- create_build_dir(wf_vars[["SWF__CUR_DIR"]])
+  on.exit(unlink(step_dir, recursive = TRUE, expand = FALSE))
   template_result <- step_tmpl(
     instructions_script = wf_vars[["SWF__INSTRUCTIONS_SCRIPT"]],
     wf_vars = wf_vars,
@@ -227,7 +226,7 @@ add_workflow_step <- function(wf_summary, step_tmpl,
     file.path(wf_vars[["SWF__CUR_DIR"]], "step.swf")
   )
   wf_summary <- load_workflow(wf_summary[["root"]])
-  step_complete <- TRUE
+  on.exit(NULL)
   wf_summary
 }
 

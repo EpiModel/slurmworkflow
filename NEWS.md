@@ -96,6 +96,9 @@
 
 ### Validation and error messages
 
+- `create_workflow()` and `add_workflow_step()` remove the directory they
+  created if the build fails, so you can retry with the same name. Existing
+  files and directories at the target path are preserved.
 - `swf start` runs the new `swf check` and refuses a broken workflow (step
   numbering, names, missing files, invalid `.swf` files, unknown static
   `next`, invalid options). `add_workflow_step()` refuses a workflow whose steps

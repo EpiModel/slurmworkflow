@@ -210,6 +210,25 @@ test_that("add_workflow_step refuses a layout that is not numbered 1..N", {
   expect_setequal(list.files(steps_dir), c("1_a", "1_b"))
 })
 
+test_that("a failed step preserves existing files and can be retried", {
+  directory <- withr::local_tempdir()
+  wf <- create_workflow("demo", list(partition = "compute"), directory)
+  step <- file.path(wf$root, "swf.d", "steps", "1_probe")
+  writeLines("keep", step)
+  template <- function(instructions_script, ...) {
+    writeLines("partial", instructions_script)
+    stop("template failed")
+  }
+  expect_error(add_workflow_step(wf, template, step_name = "probe"), "already exists")
+  expect_identical(readLines(step), "keep")
+  unlink(step)
+  expect_error(add_workflow_step(wf, template, step_name = "probe"), "template failed")
+  expect_false(file.exists(step))
+  expect_identical(load_workflow(wf$root), wf)
+  wf <- add_workflow_step(wf, step_tmpl_bash_lines("true"), step_name = "probe")
+  expect_identical(wf$steps[[1]]$number, 1L)
+})
+
 test_that("the step directory is removed when the final reload fails", {
   directory <- withr::local_tempdir()
   wf <- create_workflow("guard", list(partition = "compute"), directory)
