@@ -61,8 +61,7 @@ from the checkout. It checks the latest run of each workflow.
 
 ## Reference run
 
-On 2026-12-22 the original probes passed on Slurm 22.05.10 with the
-slurmworkflow wrapper from `2bb31c1` and R 4.6.1.
-The notification payload received `USR2` at 0 seconds and `USR1` at 31
+On 2026-12-22 both probes from `59e81e8` passed on Slurm 22.05.10 with R 4.6.1.
+The notification payload received `USR2` at 1 second and `USR1` at 30
 seconds. The termination payload recorded `gone` and `cleanup complete`
-at 2 seconds. These timings are observations, not pass criteria.
+at 5 seconds. The verifier checks the events regardless of their timing.
