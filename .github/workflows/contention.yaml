@@ -1,0 +1,27 @@
+name: Concurrent workflow locks
+on:
+  pull_request:
+    branches: [feature/engine-rewrite, main]
+    paths:
+      - tests/runtime/test-contention.sh
+      - tests/runtime/test-engine.sh
+      - tests/fake_slurm/sbatch
+      - inst/templates/workflow/**
+      - .github/workflows/contention.yaml
+permissions:
+  contents: read
+jobs:
+  contention:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: bash tests/runtime/test-contention.sh 100
+      - name: Check stale locks and release on failure
+        run: TEST_ONLY='start lock|stale lock|failed first sbatch' bash tests/runtime/test-engine.sh

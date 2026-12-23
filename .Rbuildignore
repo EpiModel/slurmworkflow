@@ -11,3 +11,6 @@
 ^_pkgdown\.yml$
 ^docs$
 ^pkgdown$
+^design$
+^AGENTS\.md$
+^tests/live-slurm$
