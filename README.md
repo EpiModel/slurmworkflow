@@ -19,6 +19,9 @@ needed.
 remotes::install_github("EpiModel/slurmworkflow")
 ```
 
+Workflows built with 0.1 must be rebuilt: see the
+[migration guide](https://epimodel.github.io/slurmworkflow/articles/migration.html).
+
 ## Build a workflow
 
 ```r

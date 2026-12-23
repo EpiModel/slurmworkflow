@@ -1,0 +1,145 @@
+---
+title: "Migrating from slurmworkflow 0.1"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Migrating from slurmworkflow 0.1}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Workflow directories built with 0.1 do not work with 0.2.0: rebuild them from
+your R scripts. Most build scripts need few changes. The largest change in
+behaviour is that **a failed step now stops the workflow**.
+
+## Before you upgrade
+
+1. Let running 0.1 workflows finish, or cancel them. The version that built a
+   workflow must match the one installed on the cluster, because R steps load
+   the package while they run.
+2. Keep the old workflow directories if you need their logs. Do not build into
+   them: `create_workflow()` refuses an existing 0.1 directory. Move it, or use
+   another `wf_common_dir`.
+3. Check that the cluster has `/bin/bash` 4.2 or later, and that the workflow
+   directory is on storage shared by all nodes.
+4. Install 0.2.0 on your computer and on the cluster, and update the lockfile
+   of each project that uses one.
+
+To stay on 0.1 for now, pin it:
+`remotes::install_github("EpiModel/slurmworkflow@b13f81a")`.
+
+## Commands
+
+| 0.1 | 0.2.0 |
+|---|---|
+| `./workflows/analysis/start_workflow.sh` | `./workflows/analysis/swf start` |
+| `start_workflow.sh -s 3` | `swf start -s fit` (a number still works) |
+| `start_workflow.sh -d <dir>` | `swf start -d <dir>` |
+| `scancel` on each job | `swf stop` |
+| `squeue` and reading logs | `swf status`, `swf log`, `swf log -s fit` |
+
+`swf start` refuses to start while a run is live. To replace it, use
+`swf stop && swf start`.
+
+## Build scripts
+
+```{r build, eval = FALSE}
+wf <- create_workflow("analysis", list(partition = "compute"))
+
+wf <- add_workflow_step(
+  wf,
+  step_tmpl_map_script("R/simulate.R", scenario = 1:1000, max_array_size = 500),
+  step_name = "simulate",
+  on_failure = "continue" # go on when some tasks fail; the default is "stop"
+)
+```
+
+- **Failures.** In 0.1, a failed job or last array task ended the workflow
+  silently, and other failed tasks went unnoticed. Now any failed, cancelled or
+  missing task stops the run with an error. Choose `on_failure = "continue"` only
+  for steps whose successor can handle incomplete results. A cleanup step at the
+  end runs after a failure only if every step before it continues.
+- **Step names.** Name the steps and refer to them by name. Names must be unique.
+- **Array size.** Replace `max_array_size = NULL` with `Inf`, or omit it.
+- **Reserved options.** Remove `dependency`, `job-name`, `output`, `parsable`,
+  `export` and `export-file` from `sbatch_opts`.
+- **Edited files.** Scripts that change `job.sh` or `workflow.yaml` after the
+  build must use arguments instead, such as `array_throttle = 100` to append
+  `%100` to an array.
+- **Bash steps.** Replace a top-level `return` with `exit`.
+
+## Changing the next step
+
+A loop is now part of the design, and the payload only decides when to leave it:
+
+```{r loop, eval = FALSE}
+# 0.1, in the last step of the loop
+if (!converged) change_next_workflow_step(get_current_workflow_step() - 1)
+
+# 0.2.0, when building: go back to "simulate" by default
+wf <- add_workflow_step(
+  wf, step_tmpl_rscript("R/check.R"),
+  step_name = "check", next_step = "simulate"
+)
+wf <- add_workflow_step(
+  wf, step_tmpl_rscript("R/report.R"),
+  step_name = "report", next_step = NA
+)
+
+# 0.2.0, in R/check.R
+if (converged) slurmworkflow::change_next_workflow_step("report")
+```
+
+- `change_next_workflow_step()` still accepts a number, but the step must exist.
+  Choosing a number past the last step no longer ends the run: go to a final step
+  built with `next_step = NA`.
+- Every array task can now choose the next step, and the last call wins. In 0.1,
+  only the call of the last task counted.
+- In a map split by `max_array_size`, the choice applies after the last slice.
+
+## Job names, logs and variables
+
+| 0.1 | 0.2.0 |
+|---|---|
+| Job `<wf>_step<N>` | `<wf>_<N>_<name>` |
+| Job `<wf>_controller` | `<wf>_ctrl` |
+| `log/<wf>_step<N>_<job>_<task>.out` | `log/<run_id>/<N>_<name>_<job>_<task>.out` |
+| `log/<wf>_controller.out` | `log/<run_id>/controller.out` |
+| `SWF__ARRAY_OFFSET` | `data.map.offset` of the submission, plus 1 |
+| `SWF_NEXTSTEP_FILE`, `SWF_NEXTSTEP_OPTS_FILE` | `swf next`, `swf override` |
+| `SWF_SUMMARY` | `load_workflow()` |
+| `SWF_CUR_TMP` | `SLURM_TMPDIR` or `TMPDIR` |
+
+The number of the current item in a map, for example to set a seed:
+
+```{r item, eval = FALSE}
+submission <- slurmworkflow::get_workflow_submission()
+item <- as.integer(submission[["data.map.offset"]]) +
+  as.integer(Sys.getenv("SLURM_ARRAY_TASK_ID")) + 1L
+```
+
+## Custom step templates
+
+A template used to return sbatch options directly. It now returns them in
+`sbatch_opts`, next to optional `data`:
+
+```{r template, eval = FALSE}
+# 0.1
+list(array = "0-9")
+
+# 0.2.0
+list(sbatch_opts = list(array = "0-9"))
+```
+
+Tests that read `SWF/steps/<N>/job.sh` should read
+`swf.d/steps/<N>_<name>/step.swf`, where each option is a line such as
+`opt.time=180`.
+
+## Check the result
+
+```{bash check, eval = FALSE}
+./workflows/analysis/swf check   # validates every file; needs no Slurm
+./workflows/analysis/swf steps   # numbers, names and static successors
+```
+
+Then start a short run on the cluster before a long one. See
+`vignette("slurmworkflow")` for the full guide.
