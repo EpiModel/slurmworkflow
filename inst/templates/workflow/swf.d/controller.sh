@@ -374,6 +374,10 @@ done
 
 swf_unlock
 
+# sbatch would pass the controller's own limits to the step, where srun refuses
+# them if they conflict with the step's options.
+unset ${!SLURM_MEM_PER_@} ${!SLURM_CPUS_PER_@}
+
 # Build argument vectors directly from parsed keys. Values are never split.
 swf_read "$TARGET_FILE" || controller_error invalid_submission
 STEP_ARGS=()
