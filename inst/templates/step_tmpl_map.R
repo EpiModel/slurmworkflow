@@ -127,7 +127,7 @@ rm(swf__tmpl_elts, swf__step_dir, swf__submission, swf__count, swf__data,
 gc()
 message("###################\n")
 
-do.call(what = swf__FUN, args = swf__args)
+invisible(do.call(what = swf__FUN, args = swf__args))
 
 # Display warnings --------------------------------------------------------------
 message("\n###################\n")

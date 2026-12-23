@@ -26,7 +26,7 @@ load the required modules.}
 
 \item{max_array_size}{Maximum number of array jobs submitted at once. If the
 map is larger, the first array task writes a continuation for the next
-slice.}
+slice: see "Large maps" in \code{\link[=step_tmpl_map]{step_tmpl_map()}}.}
 
 \item{array_throttle}{Optional positive whole number \code{k}: at most \code{k} array
 tasks run simultaneously. Appended as \verb{\%k} to every \code{array} option of the

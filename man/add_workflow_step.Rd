@@ -43,8 +43,8 @@ fully resolved options, template data, and an optional static successor.
 }
 \section{Step Template}{
 
-A step template is a function with signature \verb{function(instructions_script, wf_vars, wf_summary, sbatch_opts, ...)}. It writes the files needed by the
-step and returns \code{NULL}, \code{list()}, or a list containing optional named
+A step template is a function with signature \verb{function(instructions_script, wf_vars, wf_summary, sbatch_opts, ...)}. It writes \code{instructions_script} and
+any other file needed by the step, and returns \code{NULL}, \code{list()}, or a list containing optional named
 \code{sbatch_opts} and \code{data} lists. Data names are flat; \code{map.total} is written
 as \code{data.map.total} in \code{step.swf}.
 }
