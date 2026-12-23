@@ -309,6 +309,18 @@ The CPU times are summed over the payload and the processes it waited for
 (time limit, `scancel`) shows the signal as its exit, its elapsed time, and `?`
 for the CPU times.
 
+### Locks left by a killed process
+
+`swf` removes its lock files when it exits, but not after a forced kill or a
+node crash. The next command then fails and names the lock file. Check with
+`squeue` that no job of the workflow is running and that no other `swf` command
+is active, then delete that file and repeat the command:
+
+- `swf.d/run/.start.lock` blocks `swf start` at once;
+- `swf.d/run/<run_id>/lock` blocks `swf next`, `swf override` and the
+  controllers, which give up after 60 seconds. If a controller gave up, the run
+  is over: start a new one from the right step with `swf start -s <step>`.
+
 ### The job environment
 
 Jobs use `--export=NONE`. Slurm still supplies `SLURM_*` variables and may
@@ -342,7 +354,9 @@ to forward the warning to that program if it needs to checkpoint.
 
 On termination, the wrapper records failure and waits for the payload's
 cleanup traps. Stop any workers you started and keep cleanup short: Slurm
-can forcibly end the job when its grace period expires. An `exit 0` in a
+can forcibly end the job when its grace period expires. Slurm and the wrapper
+can both signal the payload: begin a cleanup trap with `trap '' TERM` so that a
+second signal does not interrupt or repeat it. An `exit 0` in a
 cleanup trap cannot turn cancellation into success.
 
 ## Dynamic control flow
