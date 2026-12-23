@@ -61,7 +61,14 @@ EOF
 
 function command_usage {
   case "$1" in
-    start) printf 'usage: swf start [-s <name-or-number>] [-d <dir>]\n' ;;
+    start)
+      cat <<'EOF'
+usage: swf start [-s <name-or-number>] [-d <dir>]
+
+  -s  first step (default: 1)
+  -d  project root, to start without cd to it first (default: current directory)
+EOF
+      ;;
     stop) printf 'usage: swf stop\n' ;;
     status) printf 'usage: swf status\n' ;;
     log)
@@ -140,6 +147,16 @@ function current_run {
   CMD_RUN_DIR="$SWF_ROOT/swf.d/run/$run_id"
 }
 
+# No controller is left to read a message once the run ended or failed.
+function refuse_ended_run {
+  case "$(tail -n 1 "$CMD_RUN_DIR/history")" in
+    *' event=end '*|*' event=error '*)
+      swf_error "run $CMD_RUN_ID has ended; start a new one with swf start -s <step>"
+      return 1
+      ;;
+  esac
+}
+
 # Resolve a step reference for next/override: a name, or an all-digit number
 # resolved to the name of the step at that position (with a note).
 function resolve_message_target {
@@ -174,7 +191,7 @@ function run_squeue {
 function describe_queue {
   local state
   local -A states=()
-  if ! run_squeue -h -j "$1" -o %T; then
+  if ! run_squeue -h -r -j "$1" -o %T; then
     QUEUE_STATE="unknown: $SQUEUE_ERR"
     return 0
   fi
@@ -238,10 +255,15 @@ function run_is_live {
   local current="$SWF_ROOT/swf.d/run/current.swf"
   [[ -f "$current" ]] || return 1
   swf_read "$current" || return 1
-  [[ ! ${SWF_VALUES[stopped]+present} ]] || return 1
   local run_id="${SWF_VALUES[id]:-}"
   [[ -n "$run_id" ]] || return 1
   local history="$SWF_ROOT/swf.d/run/$run_id/history"
+  # Trust the last stop rather than the queue, where cancelled jobs can linger.
+  if [[ ${SWF_VALUES[stopped]+present} ]]; then
+    [[ "$(grep ' event=stop ' "$history" | tail -n 1)" == *' cancel_failed='* ]] || return 1
+    swf_error 'the last swf stop could not cancel every job; run swf stop again'
+    return 0
+  fi
   # The controller that wrote event=end was the last job of the run.
   if [[ -f "$history" ]] && [[ "$(tail -n 1 "$history")" == *' event=end '* ]]; then
     return 1
@@ -381,13 +403,11 @@ function cmd_stop {
     swf_error 'current run is invalid'
     return 1
   fi
-  if [[ ${SWF_VALUES[stopped]+present} ]]; then
-    return 0
-  fi
-  local stop_time run_dir id cancelled
-  stop_time="$(swf_now)"
+  local run_dir id cancelled
   run_dir="$SWF_ROOT/swf.d/run/$run_id"
-  swf_atomic_write_current "$current" "$stop_time" || return 1
+  if [[ ! ${SWF_VALUES[stopped]+present} ]]; then
+    swf_atomic_write_current "$current" "$(swf_now)" || return 1
+  fi
 
   collect_history_jobs "$run_dir/history"
   cancelled=''
@@ -413,7 +433,7 @@ function cmd_stop {
   done
   if [[ -n "$failed_ids" ]]; then
     swf_history "$run_dir" stop "cancelled=$cancelled" "cancel_failed=$failed_ids"
-    swf_error "run $run_id is marked stopped, but some of $failed_ids may still run; check with squeue and scancel them"
+    swf_error "run $run_id is marked stopped, but some of $failed_ids may still run; run swf stop again"
     return 1
   fi
   swf_history "$run_dir" stop "cancelled=$cancelled"
@@ -913,8 +933,9 @@ function swf_merge_set_opt {
   swf_merge_put "opt.$option" "$value"
 }
 
+# Write the merged submission, unless one of its keys is invalid.
 function swf_merge_write {
-  local path="$1" key base dir tmp
+  local path="$1" key base dir tmp problem
   dir="${path%/*}"; base="${path##*/}"
   tmp="$dir/.$base.tmp.$$"
   {
@@ -924,6 +945,13 @@ function swf_merge_write {
       printf '%s=%s\n' "$key" "${MERGE_VALUES[$key]}"
     done
   } > "$tmp" || return 1
+  if ! swf_read "$tmp" || ! swf_validate_keys; then
+    for problem in ${SWF_KEY_PROBLEMS[@]+"${SWF_KEY_PROBLEMS[@]}"}; do
+      swf_error "override not written: $problem"
+    done
+    rm -f "$tmp"
+    return 1
+  fi
   mv "$tmp" "$path"
 }
 
@@ -935,6 +963,7 @@ function cmd_next {
   step="$STEP_NAME"
   current_run || return 1
   swf_lock "$CMD_RUN_DIR" || return 1
+  refuse_ended_run || return 1
   local path="$CMD_RUN_DIR/msg/next.swf"
   local tmp="$CMD_RUN_DIR/msg/.next.swf.tmp.$$"
   # Last writer wins, but a replacement is recorded (B9).
@@ -998,6 +1027,7 @@ function cmd_override {
 
   current_run || return 1
   swf_lock "$CMD_RUN_DIR" || return 1
+  refuse_ended_run || return 1
   MERGE_KEYS=()
   MERGE_VALUES=()
   local base="$default_file"

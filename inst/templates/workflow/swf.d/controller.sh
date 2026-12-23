@@ -425,10 +425,11 @@ fi
 swf_history "$SWF_RUN_DIR" submit "step=$TARGET_ID" "job=$JOB_ID" \
   "ctrl=$NEXT_CTRL_ID" "by=$SWF_CTRL_ID" "from=$SWF_SOURCE_PATH"
 
-# stop() may have run while either submission was in flight. Cancel controllers
-# first, then the newly submitted step, as swf stop itself does.
-if swf_read "$SWF_CURRENT" && [[ ${SWF_VALUES[stopped]+present} ]]; then
-  printf 'Run was stopped during submission; cancelling %s and %s.\n' \
+# The run may have been stopped or replaced while either submission was in flight.
+# Cancel the controller first, then the step, as swf stop does.
+if swf_read "$SWF_CURRENT" &&
+  [[ "${SWF_VALUES[id]:-}" != "$SWF_RUN_ID" || ${SWF_VALUES[stopped]+present} ]]; then
+  printf 'Run was stopped or replaced during submission; cancelling %s and %s.\n' \
     "$NEXT_CTRL_ID" "$JOB_ID"
   scancel "$NEXT_CTRL_ID" "$JOB_ID" 2>/dev/null || true
 fi

@@ -26,7 +26,7 @@ load the required modules.}
 
 \item{max_array_size}{Maximum number of array jobs submitted at once. If the
 map is larger, the first array task writes a continuation for the next
-slice.}
+slice: see "Large maps" in \code{\link[=step_tmpl_map]{step_tmpl_map()}}.}
 
 \item{array_throttle}{Optional positive whole number \code{k}: at most \code{k} array
 tasks run simultaneously. Appended as \verb{\%k} to every \code{array} option of the
@@ -50,6 +50,17 @@ submission's \verb{data.map.*} entries are invalid or when the array does not
 cover exactly the expected slice (\code{0} to
 \code{min(max_array_size, total - offset) - 1}), for example after an override of
 \code{array} that is inconsistent with the map data.
+}
+
+\section{Large maps}{
+
+When \code{max_array_size} splits a map, the first task of each batch (task 0)
+queues the next batch after \code{setup_lines}, before it calls \code{FUN}. If that task
+fails in its setup, loses its node or is cancelled before then, the next batch
+is never queued. With \code{on_failure = "continue"}, the workflow then goes on
+without the remaining batches. The sign is a task 0 that failed or is missing
+in \verb{swf status}, and no logs for the later batches. Run the map again with
+\verb{swf start -s <step>}.
 }
 
 \section{Step Templates}{

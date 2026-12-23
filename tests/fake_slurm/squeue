@@ -14,6 +14,7 @@ if [[ "${FAKE_SLURM_SQUEUE_PURGED:-}" == 1 ]]; then
 fi
 FORMAT='%i %T'
 FILTER=''
+PER_TASK=0
 while (( $# > 0 )); do
   case "$1" in
     -h) shift ;;
@@ -22,6 +23,7 @@ while (( $# > 0 )); do
     -o) (( $# >= 2 )) || { printf 'squeue: error: -o requires a format\n' >&2; exit 1; }; FORMAT="$2"; shift 2 ;;
     -o*) FORMAT="${1#-o}"; shift ;;
     --me) shift ;;
+    -r|--array) PER_TASK=1; shift ;;
     -u) (( $# >= 2 )) || exit 1; shift 2 ;;
     *) printf 'squeue: error: unknown argument: %s\n' "$1" >&2; exit 1 ;;
   esac
@@ -57,14 +59,26 @@ for DIR in "$FAKE_SLURM_DIR"/jobs/*/; do
     LINE="${LINE//%j/$JOB_NAME}"
     printf '%s\n' "$LINE"
   else
+    GROUPED=''
     for TASK in $TASKS; do
       task_cancelled "$DIR" "$TASK" && continue
       DISPLAY_ID="${ID}_${TASK}"
       if [[ ${#WANTED[@]} > 0 && ! ${WANTED[$ID]+present} && ! ${WANTED[$DISPLAY_ID]+present} ]]; then continue; fi
+      # Without -r, the real squeue shows the pending tasks of an array on one line.
+      if [[ "$STATE" == PENDING ]] && (( ! PER_TASK )); then
+        GROUPED+="${GROUPED:+,}$TASK"
+        continue
+      fi
       LINE="${FORMAT//%i/$DISPLAY_ID}"
       LINE="${LINE//%T/$STATE}"
       LINE="${LINE//%j/$JOB_NAME}"
       printf '%s\n' "$LINE"
     done
+    if [[ -n "$GROUPED" ]]; then
+      LINE="${FORMAT//%i/${ID}_[$GROUPED]}"
+      LINE="${LINE//%T/$STATE}"
+      LINE="${LINE//%j/$JOB_NAME}"
+      printf '%s\n' "$LINE"
+    fi
   fi
 done

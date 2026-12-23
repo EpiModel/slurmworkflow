@@ -3,7 +3,7 @@
 #' @keywords internal
 #' @noRd
 update_sbatch_opts <- function(cur_opts, update_opts) {
-  update_opts <- clean_sbatch_opts(update_opts)
+  update_opts <- validate_sbatch_opts(update_opts)
   sbatch_opts <- remove_conflicting_sbatch_opts(cur_opts, update_opts)
   sbatch_opts[names(update_opts)] <- update_opts
   validate_sbatch_opts(sbatch_opts)

@@ -80,7 +80,7 @@ contents of the script. Its path must therefore be valid on the HPC.
 `step_tmpl_do_call()` similarly runs a serialized function with `do.call()`.
 Functions execute in a clean R session: all required data must be arguments or
 be loaded by the function. A function defined in the global environment loses
-that environment when serialized; if it uses global objects,
+that environment when serialized; if it uses global objects or functions,
 `step_tmpl_do_call()` and `step_tmpl_map()` warn at build time.
 
 ### Step names and successors
@@ -193,6 +193,13 @@ written by `FUN` is honoured only after the last slice, not between slices.
 Slices of one wave inherit the wave's override: each continuation is built
 from the submission of the slice that wrote it.
 
+Task zero queues the next slice after `setup_lines` and before calling `FUN`. If
+it fails in its setup, loses its node or is cancelled before then, the next
+slice is never queued. With `on_failure = "continue"`, the workflow then goes on
+without the remaining slices. The sign is a task 0 that failed or is missing in
+`swf status`, and no logs for the later slices. Run the map again with
+`swf start -s <step>`.
+
 Before calling `FUN`, every task validates the `data.map.*` entries of its
 submission and checks that the array covers exactly the expected slice (task
 IDs `0` to `min(max_array_size, total - offset) - 1`). On a mismatch, for
@@ -238,12 +245,13 @@ to start a broken workflow. It reports the step it starts at, such as
 `swf: starting at step "fit" (2), controller job 123456`, on stderr, and prints
 only the run id on stdout.
 
-The working directory at `swf start` is inherited by jobs. Select another
-starting step by name or number with `-s`, or set the working directory with
-`-d`:
+Jobs run in the project root, the directory where you call `swf start`. Select
+another starting step by name or number with `-s`. To start without `cd` to the
+project root first, give it with `-d` (default: the current directory):
 
 ```{bash start-options, eval = FALSE}
-./workflows/analysis/swf start -s fit -d ~/projects/my_project
+./workflows/analysis/swf start -s fit
+~/projects/my_project/workflows/analysis/swf start -d ~/projects/my_project
 ```
 
 The `swf` executable is the only command needed on the HPC:
@@ -251,7 +259,7 @@ The `swf` executable is the only command needed on the HPC:
 | Command | Purpose |
 |---|---|
 | `swf start` | Start a run; refused while a run is live (use `swf stop` first) |
-| `swf stop` | Stop the current run and cancel its jobs |
+| `swf stop` | Stop the current run and cancel its jobs; run it again if some could not be cancelled (`swf start` refuses until then) |
 | `swf status` | Show the run, last submission, queue state, controller, messages, and failures |
 | `swf log` | Print the path of the controller log |
 | `swf log -s <step>` | Print the log paths of the last submission of a step |
@@ -377,7 +385,7 @@ The run goes `fit`, `check`, `fit`, `check`, and so on until `converged` is
 a fit that never converges cannot loop forever. The same call without a static
 loop makes a conditional branch.
 
-The R function calls `swf next`; from bash, use `"$SWF_CMD" next report`. Supplying `sbatch_opts` also calls
+The R function calls `swf next`; from bash, use `"$SWF_CMD" next report`. Supplying `sbatch_opts` first calls
 `swf override` for the selected step:
 
 ```{r dynamic-next-options, eval = FALSE}
@@ -401,8 +409,8 @@ infinite loops. Make termination conditions explicit and test dynamic paths.
 Prefer a static `next_step` when the successor is known at build time, and name
 the target step: numbers are accepted, but they are positions, so never compute
 a target from `get_current_workflow_step()`. The last `next` written before the
-controller runs wins (a replacement is logged in the run history). A stopped
-run refuses messages.
+controller runs wins (a replacement is logged in the run history). A stopped or
+ended run refuses messages.
 
 ## One-shot overrides
 
@@ -413,7 +421,6 @@ of a target step:
 slurmworkflow::override_workflow_step(
   "simulate",
   sbatch_opts = list(time = "08:00:00"),
-  data = list(map.total = 20),
   unset_opts = "mem-per-cpu"
 )
 ```
@@ -461,9 +468,10 @@ custom_tmpl <- function(instructions_script, wf_vars, wf_summary,
 wf <- add_workflow_step(wf, custom_tmpl, step_name = "custom")
 ```
 
-Templates may instead return `NULL` or `list()`. Their `data` names are flat and
-are prefixed with `data.` in `step.swf`. The `.swf` format is never sourced or
-evaluated; it is parsed as data by both engines.
+A template must write `instructions_script`. It may instead return `NULL` or
+`list()`. The `data` names are flat and are prefixed with `data.` in `step.swf`.
+The `.swf` format is never sourced or evaluated; it is parsed as data by both
+engines.
 
 The result is a portable workflow directory whose design can be inspected with
 `swf steps`, loaded back into R with `load_workflow()`, and controlled during an

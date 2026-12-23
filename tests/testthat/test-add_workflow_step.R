@@ -97,6 +97,81 @@ test_that("template results merge exclusive options and reject malformed returns
   )
 })
 
+test_that("unnamed options and a missing instructions script are refused", {
+  directory <- withr::local_tempdir()
+  wf <- create_workflow("refused", list(partition = "compute"), directory)
+  bash <- step_tmpl_bash_lines("true")
+  for (opts in list(list("8G"), list(time = 60, "8G"))) {
+    expect_error(add_workflow_step(wf, bash, sbatch_opts = opts), "name")
+    template <- function(instructions_script, ...) {
+      writeLines("true", instructions_script)
+      list(sbatch_opts = opts)
+    }
+    expect_error(add_workflow_step(wf, template), "name")
+  }
+  expect_error(
+    add_workflow_step(wf, function(...) list()),
+    "did not write its `instructions_script`"
+  )
+  expect_length(load_workflow(wf[["root"]])[["steps"]], 0L)
+})
+
+test_that("template factories made in a loop keep their own arguments", {
+  directory <- withr::local_tempdir()
+  wf <- create_workflow("factories", list(partition = "compute"), directory)
+  ids <- c("a", "b")
+  factories <- list()
+  for (id in ids) {
+    script <- file.path(directory, paste0(id, ".R"))
+    writeLines(paste("# script", id), script)
+    setup <- paste("# setup", id)
+    factories[[paste0("bash_", id)]] <- step_tmpl_bash_lines(setup)
+    factories[[paste0("rscript_", id)]] <- step_tmpl_rscript(script, setup)
+    factories[[paste0("do_call_", id)]] <-
+      step_tmpl_do_call(identity, list(1), setup)
+    factories[[paste0("map_", id)]] <-
+      step_tmpl_map(identity, 1:2, setup_lines = setup)
+  }
+  for (name in names(factories)) {
+    wf <- add_workflow_step(wf, factories[[name]], step_name = name)
+  }
+  step_lines <- function(number, file) {
+    step <- paste0(number, "_", names(factories)[[number]])
+    readLines(file.path(wf[["root"]], "swf.d", "steps", step, file))
+  }
+  for (number in seq_along(factories)) {
+    id <- if (number <= 4L) "a" else "b"
+    expect_identical(step_lines(number, "instructions.sh")[[1L]],
+                     paste("# setup", id))
+  }
+  expect_identical(step_lines(2L, "script.R"), "# script a")
+  expect_identical(step_lines(6L, "script.R"), "# script b")
+})
+
+test_that("script templates keep a path held in a variable", {
+  directory <- withr::local_tempdir()
+  wf <- create_workflow("variable", list(partition = "compute"), directory)
+  script <- file.path(directory, "script.R")
+  writeLines("x + 1", script)
+  # The global environment is the one that does not follow a serialized function.
+  assign("swf_test_path", script, envir = globalenv())
+  withr::defer(suppressWarnings(rm("swf_test_path", envir = globalenv())))
+  templates <- evalq(list(
+    slurmworkflow::step_tmpl_do_call_script(swf_test_path, list(x = 1)),
+    slurmworkflow::step_tmpl_map_script(swf_test_path, x = 1:2)
+  ), globalenv())
+  for (template in templates) {
+    wf <- add_workflow_step(wf, template)
+  }
+  rm("swf_test_path", envir = globalenv())
+
+  steps_dir <- file.path(wf[["root"]], "swf.d", "steps")
+  do_call <- readRDS(file.path(steps_dir, "1_step_1", "do_call.rds"))
+  expect_identical(do.call(do_call$what, do_call$args)$value, 2)
+  map <- readRDS(file.path(steps_dir, "2_step_2", "map.rds"))
+  expect_identical(map$FUN(x = 2)$value, 3)
+})
+
 test_that("step_tmpl_map writes map data and an array without export", {
   directory <- withr::local_tempdir()
   wf <- create_workflow("map", list(partition = "compute"), directory)
@@ -301,6 +376,18 @@ test_that("functions relying on the global environment trigger a warning", {
                  "`what`.*swf_test_global_value.*`args`")
   expect_warning(step_tmpl_map(uses_global, 1:2),
                  "`FUN`.*swf_test_global_value.*`MoreArgs`")
+  # A helper function is an object too, but a value named like a function is not.
+  assign("swf_test_global_helper", function(x) x, envir = globalenv())
+  withr::defer(rm("swf_test_global_helper", envir = globalenv()))
+  calls_global <- function(x) swf_test_global_helper(x)
+  environment(calls_global) <- globalenv()
+  expect_warning(step_tmpl_do_call(calls_global, list(x = 1)),
+                 "`what`.*swf_test_global_helper.*`args`")
+  assign("c", 3, envir = globalenv())
+  withr::defer(rm("c", envir = globalenv()))
+  calls_base <- function(x) c(x, 1)
+  environment(calls_base) <- globalenv()
+  expect_no_warning(step_tmpl_do_call(calls_base, list(x = 1)))
   expect_no_warning(step_tmpl_do_call(self_contained, list(x = 1, y = 2)))
   expect_no_warning(step_tmpl_map(self_contained, 1:2, MoreArgs = list(y = 1)))
   # Closures keep their own environment: nothing to warn about.
