@@ -694,11 +694,13 @@ function cmd_runs {
 
 # Print the paths one per line, or open them when the first argument is 1.
 function emit_logs {
-  local open="$1" pager="${PAGER:-less}"
+  local open="$1" pager="${PAGER:-}"
   shift
   if (( open )); then
-    # The shell parses PAGER, as git does; the paths are never re-split.
-    exec sh -c "$pager \"\$@\"" swf "$@"
+    # A blank PAGER would run the first log as a command.
+    [[ "$pager" == *[![:space:]]* ]] || pager=less
+    # The shell parses PAGER, as git does, and survives Ctrl-C to return its status.
+    exec sh -c "trap : INT; $pager \"\$@\"" swf "$@"
   fi
   printf '%s\n' "$@"
 }

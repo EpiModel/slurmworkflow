@@ -277,7 +277,7 @@ executions), `-a`/`--all` for every submission of the step, and `-r`/`--run`
 for another run.
 
 With `-O`/`--open`, the selected logs are opened together in one call of
-`$PAGER` (`less` when it is unset or empty) instead of being printed, and the
+`$PAGER` (`less` when it is unset or blank) instead of being printed, and the
 exit status is that of the pager. `PAGER` may include arguments:
 
 ```bash

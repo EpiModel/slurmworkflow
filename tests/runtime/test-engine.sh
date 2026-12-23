@@ -974,8 +974,8 @@ function assert_paged {
   mapfile -t printed <<< "$out"
   expected+=("${printed[@]}")
   rm -f "$dir/argv" "$dir/calls"
-  out="$(must_capture "$WF/swf" log "$@" -O)" || exit 1
-  assert_eq '' "$out" "stdout of: swf log $* -O"
+  "$WF/swf" log "$@" -O > "$dir/stdout" || fail "failed ($?): swf log $* -O"
+  [[ ! -s "$dir/stdout" ]] || fail "stdout not empty: swf log $* -O"
   assert_eq call "$(cat "$dir/calls")" "one pager call: swf log $* -O"
   while IFS= read -r -d '' argument; do actual+=("$argument"); done < "$dir/argv"
   assert_eq "${#expected[@]}" "${#actual[@]}" "argument count: swf log $* -O"
@@ -1026,6 +1026,21 @@ EOF
   assert_paged "$less_dir" '' -s map
   export PAGER=''
   assert_paged "$less_dir" '' -s map
+  export PAGER=$' \t\n '
+  assert_paged "$less_dir" '' -s map
+
+  # The status is the pager's after an INT it survives, as with Ctrl-C in less.
+  cat > "$dir/interrupt" <<'EOF'
+#!/bin/bash
+# Signal the parent only if it is the pager's shell, never the test suite.
+parent="$(tr '\0' '\n' < "/proc/$PPID/cmdline")"
+[[ "$parent" == sh$'\n'-c$'\n'*$'\n'swf$'\n'* ]] || exit 98
+kill -INT "$PPID"
+EOF
+  chmod +x "$dir/interrupt"
+  local interrupted=0
+  PAGER="'$dir/interrupt'" "$WF/swf" log -O || interrupted=$?
+  assert_eq 0 "$interrupted" 'status after an INT the pager survives'
 
   # The pager inherits stdin, stdout and stderr.
   local out
