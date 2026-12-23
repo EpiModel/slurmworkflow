@@ -8,13 +8,13 @@
 ## Citation
 
 Le Guillou A (2026). *slurmworkflow: Build workflows for the Slurm
-workload manager*. R package version 0.1.0,
+workload manager*. R package version 0.1.1,
 <https://epimodel.github.io/slurmworkflow/>.
 
     @Manual{,
       title = {slurmworkflow: Build workflows for the Slurm workload manager},
       author = {Adrien {Le Guillou}},
       year = {2026},
-      note = {R package version 0.1.0},
+      note = {R package version 0.1.1},
       url = {https://epimodel.github.io/slurmworkflow/},
     }
