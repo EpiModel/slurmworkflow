@@ -335,15 +335,23 @@ cleanup trap cannot turn cancellation into success.
 
 ## Dynamic control flow
 
-A payload can change its successor from either bash or R:
+A payload can change its successor from either bash or R. In the workflow
+above, `check` returns to `fit` by default (`next_step = "fit"`). `R/check.R`
+leaves the loop by naming another successor:
 
 ```{r dynamic-next, eval = FALSE}
-if (!converged) {
-  slurmworkflow::change_next_workflow_step("fit")
+# `converged` is computed earlier in R/check.R
+if (converged) {
+  slurmworkflow::change_next_workflow_step("report")
 }
 ```
 
-The R function calls `swf next`. Supplying `sbatch_opts` also calls
+The run goes `fit`, `check`, `fit`, `check`, and so on until `converged` is
+`TRUE`, then `report`. Also exit after a maximum number of iterations, so that
+a fit that never converges cannot loop forever. The same call without a static
+loop makes a conditional branch.
+
+The R function calls `swf next`; from bash, use `"$SWF_CMD" next report`. Supplying `sbatch_opts` also calls
 `swf override` for the selected step:
 
 ```{r dynamic-next-options, eval = FALSE}
