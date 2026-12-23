@@ -37,7 +37,7 @@ function usage {
 usage: swf <command> [arguments]
 
 User commands:
-  start [-s <step>] [-d <dir>] [--force]  start a run
+  start [-s <step>] [-d <dir>]            start a run
   stop                                    stop the current run
   status                                  show the current run
   log [-s <step>] [-t <task>|-e <i>] [-b <n>|-a] [-r <run>] [-O]
@@ -61,7 +61,7 @@ EOF
 
 function command_usage {
   case "$1" in
-    start) printf 'usage: swf start [-s <name-or-number>] [-d <dir>] [--force]\n' ;;
+    start) printf 'usage: swf start [-s <name-or-number>] [-d <dir>]\n' ;;
     stop) printf 'usage: swf stop\n' ;;
     status) printf 'usage: swf status\n' ;;
     log)
@@ -252,7 +252,7 @@ function run_is_live {
   # live one would leave jobs that swf stop cannot cancel.
   if ! run_squeue -h -j "$JOINED_JOB_IDS" -o %T; then
     swf_error "cannot query the queue for run $run_id: $SQUEUE_ERR"
-    swf_error 'assuming the run is live; check with squeue, then use swf stop or swf start --force'
+    swf_error 'assuming the run is live; check with squeue, then use swf stop before starting again'
     return 0
   fi
   [[ -n "$SQUEUE_OUT" ]]
@@ -261,12 +261,10 @@ function run_is_live {
 function cmd_start {
   local first_reference=1
   local start_dir=''
-  local force=0
   while (( $# > 0 )); do
     case "$1" in
       -s) (( $# >= 2 )) || { swf_error '-s requires a step'; return 2; }; first_reference="$2"; shift 2 ;;
       -d) (( $# >= 2 )) || { swf_error '-d requires a directory'; return 2; }; start_dir="$2"; shift 2 ;;
-      --force) force=1; shift ;;
       -h|--help) command_usage start; return 0 ;;
       *) swf_error "unknown start argument: $1"; command_usage start >&2; return 2 ;;
     esac
@@ -303,15 +301,8 @@ function cmd_start {
   local first_name="$STEP_NAME"
 
   if run_is_live; then
-    if (( force )); then
-      cmd_stop || swf_error 'swf start --force: continuing although some jobs could not be cancelled'
-    else
-      swf_error 'a run is still live; use swf stop or swf start --force'
-      return 1
-    fi
-  elif (( force )) && [[ -f "$SWF_ROOT/swf.d/run/current.swf" ]]; then
-    # Honour --force literally even if all jobs from the old run have finished.
-    cmd_stop || swf_error 'swf start --force: continuing although some jobs could not be cancelled'
+    swf_error 'a run is still live; use swf stop before starting again'
+    return 1
   fi
 
   local run_id started run_dir log_dir current tmp

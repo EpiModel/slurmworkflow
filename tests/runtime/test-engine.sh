@@ -548,7 +548,7 @@ EOF
   assert_contains "$STATUS" 'Failed jobs (1):'
   assert_contains "$STATUS" "${STEP_JOB}_1"
   assert_contains "$STATUS" 'Workflow stopped on error: step_failed:1_failer (failed=1)'
-  # The run is over: swf start is allowed without --force.
+  # The run is over: swf start is allowed without swf stop.
   start_workflow
 }
 
@@ -808,15 +808,15 @@ function test_controller_arguments {
   assert_contains "$ARGS" "after 1_one $WF/swf.d/steps/1_one/step.swf $STEP_JOB" 'controller job id argument'
 }
 
-function test_stop_and_force {
-  case_init stop-force
+function test_stop_and_restart {
+  case_init stop-restart
   new_workflow wf
   write_step 1 one
   start_workflow
   FIRST_RUN="$RUN_ID"
   FIRST_CTRL="$(sed -n 's/.* event=start .*ctrl=\([0-9]*\).*/\1/p' "$WF/swf.d/run/$RUN_ID/history")"
   if "$WF/swf" start > /dev/null 2> "$CASE/live.err"; then fail 'start accepted a live run'; fi
-  assert_grep 'still live' "$CASE/live.err"
+  assert_grep 'still live; use swf stop' "$CASE/live.err"
   must "$WF/swf" stop
   assert_grep 'stopped=' "$WF/swf.d/run/current.swf"
   assert_eq CANCELLED "$(< "$FAKE_SLURM_DIR/jobs/$FIRST_CTRL/state")" 'pending controller cancelled'
@@ -824,15 +824,12 @@ function test_stop_and_force {
   run_scheduler
   assert_eq 0 "$(grep -c ' event=submit ' "$WF/swf.d/run/$FIRST_RUN/history")" 'stopped controller submitted no step'
 
-  # A live run is stopped automatically by --force and replaced with a new run.
+  # After swf stop, a new run starts and completes.
   start_workflow
-  SECOND_OLD_RUN="$RUN_ID"
-  OLD_CTRL="$(sed -n 's/.* event=start .*ctrl=\([0-9]*\).*/\1/p' "$WF/swf.d/run/$RUN_ID/history")"
-  start_workflow --force
-  [[ "$RUN_ID" != "$SECOND_OLD_RUN" ]] || fail '--force did not create a new run'
-  assert_eq CANCELLED "$(< "$FAKE_SLURM_DIR/jobs/$OLD_CTRL/state")" '--force cancelled old controller'
+  [[ "$RUN_ID" != "$FIRST_RUN" ]] || fail 'the restart did not create a new run'
   run_scheduler
   assert_grep 'one' "$WF/runs"
+  assert_grep 'event=end' "$WF/swf.d/run/$RUN_ID/history"
 }
 
 function test_log_status {
@@ -1232,7 +1229,7 @@ function test_squeue_failure {
   if FAKE_SLURM_SQUEUE_FAIL=1 "$WF/swf" start > /dev/null 2> "$CASE/start.err"; then fail 'start ignored an unknown queue state'; fi
   assert_grep 'cannot query the queue' "$CASE/start.err"
   assert_grep 'Unable to contact slurm controller' "$CASE/start.err"
-  assert_grep 'swf start --force' "$CASE/start.err"
+  assert_grep 'use swf stop before starting again' "$CASE/start.err"
   assert_eq "$CURRENT_BEFORE" "$(< "$WF/swf.d/run/current.swf")" 'current run unchanged'
   assert_eq 1 "$(find "$WF/swf.d/run" -mindepth 1 -maxdepth 1 -type d | wc -l)" 'no second run directory'
   # swf status survives the failure and still shows the failures.
@@ -1242,9 +1239,10 @@ function test_squeue_failure {
   assert_contains "$STATUS" 'Queue: unknown: slurm_load_jobs error'
   assert_contains "$STATUS" 'Failed jobs (1): 4242'
   assert_contains "$STATUS" 'Last history:'
-  # --force still replaces the run.
-  RUN_ID="$(FAKE_SLURM_SQUEUE_FAIL=1 "$WF/swf" start --force 2> /dev/null)" || fail 'start --force failed'
-  [[ "$RUN_ID" != "$FIRST_RUN" ]] || fail '--force did not create a new run'
+  # swf stop needs no queue state, so it still allows a new run.
+  FAKE_SLURM_SQUEUE_FAIL=1 "$WF/swf" stop || fail 'stop failed when squeue failed'
+  RUN_ID="$(FAKE_SLURM_SQUEUE_FAIL=1 "$WF/swf" start 2> /dev/null)" || fail 'start after stop failed'
+  [[ "$RUN_ID" != "$FIRST_RUN" ]] || fail 'the restart did not create a new run'
 }
 
 function test_squeue_purged_ids {
@@ -1677,7 +1675,7 @@ run_test 'missing results after cancellation stop or continue by policy' test_mi
 run_test 'killed wrapper leaves a missing result and stops the run' test_killed_wrapper
 run_test 'result indices follow mixed ranges, stride and throttle' test_result_indices
 run_test 'on_failure=continue (step.swf and override) keeps going' test_on_failure_continue
-run_test 'live start refusal, stop, cancellation, and --force' test_stop_and_force
+run_test 'live start refusal, stop, cancellation, and restart' test_stop_and_restart
 run_test 'log -s/-t selects last job; pending messages in status' test_log_status
 run_test 'log --element/--back/--all across map slices and submissions' test_log_selection
 run_test 'log -O opens the selected logs in the pager' test_log_open

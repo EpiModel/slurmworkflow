@@ -250,7 +250,7 @@ The `swf` executable is the only command needed on the HPC:
 
 | Command | Purpose |
 |---|---|
-| `swf start` | Start a run; use `--force` to stop a live run first |
+| `swf start` | Start a run; refused while a run is live (use `swf stop` first) |
 | `swf stop` | Stop the current run and cancel its jobs |
 | `swf status` | Show the run, last submission, queue state, controller, messages, and failures |
 | `swf log` | Print the path of the controller log |

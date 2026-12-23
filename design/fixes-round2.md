@@ -47,7 +47,7 @@ plus `fs`.
   sends TERM to a running job after N seconds (`FAKE_SLURM_KILL_AFTER`),
   enough to test a time-limit kill.
 - **A4** `run_is_live`: an `squeue` failure (non-zero exit) counts as
-  live; print the squeue error and suggest `swf stop` / `--force`. Fake
+  live; print the squeue error and suggest `swf stop`. Fake
   `squeue`: `FAKE_SLURM_SQUEUE_FAIL=1` makes it fail (for tests).
 - **A5** `swf override`: when the pending override of the target has
   `repeat=1` and `--reset` is not given, keep `repeat=1` and its `data.map.*`

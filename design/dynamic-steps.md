@@ -121,14 +121,14 @@ error goes to stderr with a non-zero exit.
 
 User commands (login node):
 
-- `swf start [-s <step>] [-d <dir>] [--force]`
+- `swf start [-s <step>] [-d <dir>]`
   - Output: `swf: starting at step "<name>" (<N>), controller job <id>` on
     stderr, then the run id alone on stdout.
   - `-s`: first step, name or number (default: step 1). `-d`: `cd` there
     first; jobs run from the directory `swf start` runs in (as today:
     sbatch inherits it).
   - Refuse if `run/current.swf` exists, has no `stopped=`, and any job id
-    from its history is still in `squeue`; `--force` runs `swf stop` first.
+    from its history is still in `squeue`: the user runs `swf stop` first.
   - Check `sbatch` is on `PATH`; convert CRLF files under the workflow
     (existing `fix_crlf_files`).
   - Create `run/<id>/{msg/override,used,failed}`, `log/<id>/`, write
@@ -355,7 +355,7 @@ end-to-end tests, and to run the tester project locally.
   arrive as one sbatch argument; exclusive options (`mem` replaces
   `mem-per-cpu`); reserved/invalid options refused; failing task → `failed/`
   marker and the workflow continues; `swf stop` (controller does not submit,
-  pending jobs cancelled); `swf start` refuses a live run, `--force` works;
+  pending jobs cancelled); `swf start` refuses a live run, and works after `swf stop`;
   `swf log -s` finds the last job's files; `swf status` output; map with
   `set_map_size()` (smaller, equal, 0 → skip, > n_items → error); map slices
   with `max_array_size` smaller than the total (continuation with `repeat`,
