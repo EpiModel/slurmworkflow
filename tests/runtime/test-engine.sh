@@ -648,6 +648,35 @@ EOF
   assert_eq "$status" "$(< "$WF/swf.d/run/test/failed/500")" 'return failure marker'
 }
 
+function test_srun_environment {
+  case_init srun-environment
+  new_workflow wf
+  write_step 1 one opt.mem=1G
+  write_payload 1 one <<'EOF'
+env > "$SWF_ROOT/payload.env"
+EOF
+  start_workflow
+  mkdir -p "$CASE/bin"
+  cat > "$CASE/bin/sbatch" <<EOF
+#!/bin/bash
+env >> '$CASE/sbatch.env'
+exec '$FAKE_BIN/sbatch' "\$@"
+EOF
+  chmod +x "$CASE/bin/sbatch"
+  # Slurm gives the controller job these limits.
+  SLURM_JOB_ID=500 SLURM_MEM_PER_CPU=500 SLURM_CPUS_PER_TASK=1 PATH="$CASE/bin:$PATH" \
+    bash "$WF/swf.d/controller.sh" "$WF" "$RUN_ID" first 1_one > "$CASE/ctrl.out" 2>&1 \
+    || fail "controller failed: $(< "$CASE/ctrl.out")"
+  assert_grep 'SLURM_JOB_ID=500' "$CASE/sbatch.env"
+  assert_not_grep 'SLURM_MEM_PER_' "$CASE/sbatch.env"
+  assert_not_grep 'SLURM_CPUS_PER_' "$CASE/sbatch.env"
+
+  SLURM_EXPORT_ENV=NONE SLURM_JOB_ID=1001 bash "$WF/swf.d/job.sh" "$WF" "$RUN_ID" 1_one \
+    "$WF/swf.d/steps/1_one/step.swf" > /dev/null 2>&1 || fail 'job failed'
+  assert_grep 'SLURM_JOB_ID=1001' "$WF/payload.env"
+  assert_not_grep 'SLURM_EXPORT_ENV' "$WF/payload.env"
+}
+
 function test_payload_notifications {
   case_init payload-notifications
   new_workflow wf
@@ -1698,6 +1727,7 @@ run_test 'override from/reset and .swf validation' test_from_reset_and_parser
 run_test 'TERM-killed payload writes marker 143 and stops the run' test_term_kill_marker
 run_test 'payload shell isolates state and reads BASH_ENV' test_payload_shell
 run_test 'payload uses the job Bash, preserves stdin and rejects top-level return' test_payload_interpreter
+run_test 'srun in a step gets its options and environment' test_srun_environment
 run_test 'payload receives USR1 and USR2 and controls exit status' test_payload_notifications
 run_test 'payload cleanup finishes before the job exits' test_payload_cleanup
 run_test 'payload time line: exit code, elapsed, user, system' test_payload_time

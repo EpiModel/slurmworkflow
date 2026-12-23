@@ -325,7 +325,7 @@ is active, then delete that file and repeat the command:
 
 Jobs use `--export=NONE`. Slurm still supplies `SLURM_*` variables and may
 load the site's login environment. Load modules and set paths in the step
-(`setup_lines`). The engine sets `SWF_ROOT`, `SWF_NAME`, `SWF_RUN_ID`,
+(`setup_lines`); `srun` in a step sees that environment. The engine sets `SWF_ROOT`, `SWF_NAME`, `SWF_RUN_ID`,
 `SWF_RUN_DIR`, `SWF_LOG_DIR`, `SWF_CMD`, `SWF_CUR`, `SWF_CUR_NAME`, and
 `SWF_SUBMISSION`. Keep state that belongs to one run (counters, flags,
 intermediate files) in `$SWF_RUN_DIR`: a new run starts with an empty one.
