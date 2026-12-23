@@ -97,6 +97,7 @@ usage: swf override <step-name> [--opt k=v]... [--unset-opt k]... [--data k=v]..
 
 The base is --from <file>, else the pending override of the step (overrides
 aggregate), else its step.swf. --reset ignores the pending override.
+--skip is not inherited: repeat it when overriding a skipped step again.
 When the pending override is a map continuation (repeat=1) and neither
 --reset nor --repeat is given, the result keeps repeat=1, opt.array and the
 data.map.* keys of the continuation; the other changes are merged.
@@ -904,6 +905,10 @@ function swf_merge_set_opt {
   fi
   if swf_word_in_list "$option" "${RULE_VALUES[reserved]:-}"; then
     swf_error "reserved sbatch option: $option"
+    return 1
+  fi
+  if [[ -z "$value" ]]; then
+    swf_error "empty value for sbatch option: $option (use --unset-opt to remove it)"
     return 1
   fi
   for key in "${RULE_KEYS[@]}"; do

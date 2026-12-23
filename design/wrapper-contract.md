@@ -131,7 +131,8 @@ exits 1.
     only; the next one reverts to `step.swf`.
   - **Aggregation**: several overrides of the same step before it is
     submitted merge (last value per key wins). `--reset` starts from
-    `step.swf`.
+    `step.swf`. `skip` is not inherited: a later override without `--skip`
+    submits the step.
   - **`next` is last-writer-wins** across all writers of the run. Replacing a
     pending `next` with a different value writes `event=replace` to the
     history and a warning on stderr.

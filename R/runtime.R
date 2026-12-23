@@ -76,7 +76,8 @@ change_next_workflow_step <- function(next_step, sbatch_opts = NULL) {
 #' @param sbatch_opts Optional named list of sbatch options to set.
 #' @param data Optional named list of flat data keys to set, for example
 #'   `list(map.total = 20)`.
-#' @param skip Skip this submission and follow the override's successor.
+#' @param skip Skip this submission and follow the override's successor. A
+#'   later override of the step must repeat `skip = TRUE`, or the step runs.
 #' @param repeat_step Run this step again immediately after it finishes.
 #' @param unset_opts Character vector of sbatch option names to remove.
 #' @param from Optional submission file to use as the merge base.
