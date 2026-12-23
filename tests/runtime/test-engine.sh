@@ -1068,6 +1068,26 @@ EOF
   must "$WF/swf" stop
 }
 
+function test_status_controller {
+  case_init status-controller
+  new_workflow wf
+  write_step 1 one
+  start_workflow
+  # The first controller waits in the queue; no step is submitted yet.
+  STATUS="$(must_capture "$WF/swf" status)"
+  assert_contains "$STATUS" $'Last submission: -\nQueue: -\nController: job=1000 PENDING=1'
+  must fake_slurm_run --one > /dev/null
+  STATUS="$(must_capture "$WF/swf" status)"
+  assert_contains "$STATUS" $'job=1001\nQueue: PENDING=1\nController: job=1002 PENDING=1'
+  # The step is over and the next controller still waits.
+  must fake_slurm_run --one > /dev/null
+  STATUS="$(must_capture "$WF/swf" status)"
+  assert_contains "$STATUS" $'job=1001\nQueue: not in queue\nController: job=1002 PENDING=1'
+  run_scheduler
+  STATUS="$(must_capture "$WF/swf" status)"
+  assert_contains "$STATUS" 'Controller: job=1002 not in queue'
+}
+
 function test_squeue_failure {
   case_init squeue-failure
   new_workflow wf
@@ -1538,6 +1558,7 @@ run_test 'payload cleanup finishes before the job exits' test_payload_cleanup
 run_test 'payload time line: exit code, elapsed, user, system' test_payload_time
 run_test 'pre-flight failures write a marker' test_preflight_marker
 run_test 'controller after mode takes the finished job id' test_controller_arguments
+run_test 'status shows a waiting controller before and between steps' test_status_controller
 run_test 'squeue failure keeps the run live; status survives it' test_squeue_failure
 run_test 'self-override keeps a pending continuation slice' test_self_override_keeps_continuation
 run_test 'invalid option at run time stops with invalid_option' test_invalid_option_at_runtime

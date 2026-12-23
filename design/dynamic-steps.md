@@ -141,7 +141,8 @@ User commands (login node):
   the run's history, ignoring errors for finished jobs; append `event=stop`.
 - `swf status`: run id, start, stop, workdir; the last `submit` (step, job
   id) and its queue state (`squeue -h -j <id> -o %T`, summarised as counts
-  per state, "not in queue" when empty); pending messages under `msg/`;
+  per state, "not in queue" when empty, "-" before the first submission);
+  the same for the last controller; pending messages under `msg/`;
   number of `failed/` markers with their job ids; last 5 history lines.
   `sacct` must not be required.
 - `swf log [-s <step>] [-t <task> | -e <i>] [-b <n> | -a] [-r <run_id>]`
