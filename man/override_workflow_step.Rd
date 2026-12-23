@@ -24,7 +24,8 @@ override_workflow_step(
 \item{data}{Optional named list of flat data keys to set, for example
 \code{list(map.total = 20)}.}
 
-\item{skip}{Skip this submission and follow the override's successor.}
+\item{skip}{Skip this submission and follow the override's successor. A
+later override of the step must repeat \code{skip = TRUE}, or the step runs.}
 
 \item{repeat_step}{Run this step again immediately after it finishes.}
 

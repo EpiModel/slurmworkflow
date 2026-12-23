@@ -409,7 +409,8 @@ same step (the last value of each key wins), otherwise with the step's
 `step.swf`. It applies to exactly one submission, then the step reverts to its
 saved defaults. `reset = TRUE` ignores the pending override instead. `from`
 selects a particular resolved submission as the merge base. `skip = TRUE`
-bypasses a submission; `repeat_step = TRUE` runs the target again immediately
+bypasses a submission, unless a later override of the step omits it;
+`repeat_step = TRUE` runs the target again immediately
 after it finishes. `on_failure = "continue"` (or `"stop"`) changes what a failure
 of that one submission does. Overriding a map step whose pending submission is
 a continuation keeps the continuation's slice unless `reset = TRUE`.

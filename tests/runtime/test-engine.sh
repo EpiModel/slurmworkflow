@@ -1199,6 +1199,18 @@ EOF
   assert_grep 'duplicate key' "$CASE/duplicate.err"
   if "$WF/swf" override target --data $'bad=value\nsecond' > /dev/null 2> "$CASE/newline.err"; then fail 'newline value accepted'; fi
   assert_grep 'newlines are not allowed' "$CASE/newline.err"
+
+  # A refused option leaves the pending override untouched.
+  cp "$PENDING" "$CASE/before.swf"
+  if "$WF/swf" override target --opt time= > /dev/null 2> "$CASE/empty.err"; then fail 'empty option value accepted'; fi
+  assert_grep 'empty value for sbatch option: time' "$CASE/empty.err"
+  cmp -s "$CASE/before.swf" "$PENDING" || fail 'refused override changed the pending one'
+
+  # A later override submits the step again unless it repeats --skip.
+  must "$WF/swf" override target --skip > /dev/null
+  assert_grep 'skip=1' "$PENDING"
+  must "$WF/swf" override target --opt time=45 > /dev/null
+  assert_not_grep 'skip=' "$PENDING"
   must "$WF/swf" stop
 }
 
