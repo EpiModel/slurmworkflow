@@ -3,7 +3,7 @@ pkgdown: 2.2.1
 pkgdown_sha: ~
 articles:
   slurmworkflow: slurmworkflow.html
-last_built: 2026-12-23T13:49Z
+last_built: 2026-12-23T13:51Z
 urls:
   reference: https://epimodel.github.io/slurmworkflow/reference
   article: https://epimodel.github.io/slurmworkflow/articles
