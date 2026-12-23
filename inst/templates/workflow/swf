@@ -167,6 +167,25 @@ function run_squeue {
   return "$status"
 }
 
+# Set QUEUE_STATE to the task count per state of a job, such as "PENDING=3".
+function describe_queue {
+  local state
+  local -A states=()
+  if ! run_squeue -h -j "$1" -o %T; then
+    QUEUE_STATE="unknown: $SQUEUE_ERR"
+    return 0
+  fi
+  QUEUE_STATE=''
+  while IFS= read -r state; do
+    [[ -n "$state" ]] || continue
+    states[$state]=$(( ${states[$state]:-0} + 1 ))
+  done <<< "$SQUEUE_OUT"
+  for state in "${!states[@]}"; do
+    QUEUE_STATE+="${QUEUE_STATE:+ }$state=${states[$state]}"
+  done
+  [[ -n "$QUEUE_STATE" ]] || QUEUE_STATE='not in queue'
+}
+
 function collect_history_jobs {
   local history="$1"
   local line field id
@@ -423,38 +442,31 @@ function cmd_status {
   printf 'Run: %s\nStarted: %s\nStopped: %s\nWorkdir: %s\n' \
     "$run_id" "${SWF_VALUES[started]:--}" "${SWF_VALUES[stopped]:--}" "${SWF_VALUES[workdir]:--}"
 
-  local line field last_step='' last_job='' state count
+  local line field last_step='' last_job='' last_ctrl=''
   if [[ -f "$run_dir/history" ]]; then
     while IFS= read -r line || [[ -n "$line" ]]; do
-      [[ "$line" == *' event=submit '* || "$line" == *' event=submit' ]] || continue
-      local this_step='' this_job=''
+      [[ "$line " == *' event=start '* || "$line " == *' event=submit '* ]] || continue
       for field in $line; do
-        case "$field" in step=*) this_step="${field#step=}" ;; job=*) this_job="${field#job=}" ;; esac
+        case "$field" in
+          step=*) last_step="${field#step=}" ;;
+          job=*) last_job="${field#job=}" ;;
+          ctrl=*) last_ctrl="${field#ctrl=}" ;;
+        esac
       done
-      if [[ -n "$this_job" ]]; then last_step="$this_step"; last_job="$this_job"; fi
     done < "$run_dir/history"
   fi
   if [[ -n "$last_job" ]]; then
     printf 'Last submission: step=%s job=%s\n' "$last_step" "$last_job"
-    local queue
-    if ! run_squeue -h -j "$last_job" -o %T; then
-      printf 'Queue: unknown: %s\n' "$SQUEUE_ERR"
-      queue=''
-    elif [[ -z "$SQUEUE_OUT" ]]; then
-      printf 'Queue: not in queue\n'
-    else
-      queue="$SQUEUE_OUT"
-      local -A states=()
-      while IFS= read -r state; do
-        [[ -n "$state" ]] || continue
-        states[$state]=$(( ${states[$state]:-0} + 1 ))
-      done <<< "$queue"
-      printf 'Queue:'
-      for state in "${!states[@]}"; do printf ' %s=%s' "$state" "${states[$state]}"; done
-      printf '\n'
-    fi
+    describe_queue "$last_job"
+    printf 'Queue: %s\n' "$QUEUE_STATE"
   else
-    printf 'Last submission: -\nQueue: not in queue\n'
+    printf 'Last submission: -\nQueue: -\n'
+  fi
+  if [[ -n "$last_ctrl" ]]; then
+    describe_queue "$last_ctrl"
+    printf 'Controller: job=%s %s\n' "$last_ctrl" "$QUEUE_STATE"
+  else
+    printf 'Controller: -\n'
   fi
 
   printf 'Pending messages:'

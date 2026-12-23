@@ -252,7 +252,7 @@ The `swf` executable is the only command needed on the HPC:
 |---|---|
 | `swf start` | Start a run; use `--force` to stop a live run first |
 | `swf stop` | Stop the current run and cancel its jobs |
-| `swf status` | Show the run, last submission, queue state, messages, and failures |
+| `swf status` | Show the run, last submission, queue state, controller, messages, and failures |
 | `swf log` | Print the path of the controller log |
 | `swf log -s <step>` | Print the log paths of the last submission of a step |
 | `swf steps` | List step numbers, names, and static successors |
