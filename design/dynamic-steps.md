@@ -145,9 +145,9 @@ User commands (login node):
   the same for the last controller; pending messages under `msg/`;
   number of `failed/` markers with their job ids; last 5 history lines.
   `sacct` must not be required.
-- `swf log [-s <step>] [-t <task> | -e <i>] [-b <n> | -a] [-r <run_id>]`
-  (long forms `--step --task --element --back --all --run`, also as
-  `--opt=value`): prints **paths only**, one per line, in submission then
+- `swf log [-s <step>] [-t <task> | -e <i>] [-b <n> | -a] [-r <run_id>] [-O]`
+  (long forms `--step --task --element --back --all --run --open`; values also
+  as `--opt=value`): prints **paths only**, one per line, in submission then
   numeric task order. Without `-s`, the controller log; with `-s`, the logs of
   the **last submission of that step** in the run (from history `submit`
   events). `-t` picks an array task (default: all of that job's files).
@@ -157,6 +157,10 @@ User commands (login node):
   file) is `<= i - 1` gives job and task `i - 1 - offset`; a slice with offset
   0 starts a map execution, and with `-e`, `-b n` counts executions. Errors:
   usage 2, nothing found 1. Default run: current.
+  `-O` prints nothing and instead passes all the paths, in the same order, to
+  one call of `$PAGER` (default `less`), interpreted by `sh` so that it may
+  hold arguments; the exit status is the pager's. Selection errors are
+  unchanged and do not start it.
 - `swf steps`: one line per step: number, name, `next` (or `-`).
 - `swf runs`: list run ids, newest last, marking the current one.
 

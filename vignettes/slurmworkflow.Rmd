@@ -255,13 +255,14 @@ The `swf` executable is the only command needed on the HPC:
 | `swf status` | Show the run, last submission, queue state, controller, messages, and failures |
 | `swf log` | Print the path of the controller log |
 | `swf log -s <step>` | Print the log paths of the last submission of a step |
+| `swf log -s <step> -O` | Open those logs in a pager |
 | `swf steps` | List step numbers, names, and static successors |
 | `swf runs` | List run identifiers |
 | `swf next <step>` | Set a one-shot runtime successor |
 | `swf override <step>` | Build a one-shot resolved submission override |
 | `swf check` | Validate the workflow files (also run by `swf start`) |
 
-`swf log` prints paths only, one per line, to pass to other commands:
+`swf log` prints paths, one per line, to pass to other commands:
 
 ```bash
 less "$(swf log -s fit -t 0)"         # one array task
@@ -273,7 +274,18 @@ It also accepts `-t`/`--task` for an array task, `-e`/`--element` for a map
 element (1-based, found in whichever slice ran it when `max_array_size` split
 the map), `-b`/`--back` to go back `n` submissions (with `--element`, `n` map
 executions), `-a`/`--all` for every submission of the step, and `-r`/`--run`
-for another run. Use `swf help` or `swf <command> --help` for complete options.
+for another run.
+
+With `-O`/`--open`, the selected logs are opened together in one call of
+`$PAGER` (`less` when it is unset or blank) instead of being printed, and the
+exit status is that of the pager. `PAGER` may include arguments:
+
+```bash
+swf log -s fit -t 0 -O                # one array task, in the pager
+PAGER="less -R" swf log -s fit -O     # every task of the last submission
+```
+
+Use `swf help` or `swf <command> --help` for complete options.
 
 Run-specific state is under `swf.d/run/<run_id>/`; logs are under
 `log/<run_id>/`. A failed job or missing result stops the workflow unless the step has

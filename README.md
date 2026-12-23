@@ -144,10 +144,11 @@ restores the bit.
 ./workflows/my_analysis/swf steps
 ./workflows/my_analysis/swf runs
 ./workflows/my_analysis/swf status
-# swf log prints log paths: pass them to less, tail, cat...
+# swf log prints log paths: pass them to less, tail, cat... or use -O
 tail -f "$(./workflows/my_analysis/swf log)"
 ./workflows/my_analysis/swf log -s simulate
 less "$(./workflows/my_analysis/swf log -s simulate -e 5)"
+./workflows/my_analysis/swf log -s simulate -O    # open them in $PAGER (or less)
 
 # Stop the current run (controllers are cancelled before step jobs)
 ./workflows/my_analysis/swf stop

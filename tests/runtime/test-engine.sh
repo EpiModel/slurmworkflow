@@ -115,7 +115,7 @@ function write_payload {
 }
 
 function start_workflow {
-  RUN_ID="$($WF/swf start "$@")" || fail 'swf start failed'
+  RUN_ID="$("$WF/swf" start "$@")" || fail 'swf start failed'
   [[ "$RUN_ID" =~ ^[0-9]{8}-[0-9]{6}-[0-9]+$ ]] || fail "bad run id: $RUN_ID"
 }
 
@@ -950,6 +950,140 @@ EOF
   done
 }
 
+# A fake pager: records each call and its exact argv next to itself.
+function write_pager {
+  mkdir -p "${1%/*}"
+  cat > "$1" <<'EOF'
+#!/bin/bash
+dir="$(dirname "$0")"
+printf 'call\n' >> "$dir/calls"
+printf '%s\0' "$@" > "$dir/argv"
+exit "${FAKE_PAGER_EXIT:-0}"
+EOF
+  chmod +x "$1"
+}
+
+# `swf log <args> -O` must give the pager in $1 the argument $2 (unless empty),
+# then the paths `swf log <args>` prints, and print nothing itself.
+function assert_paged {
+  local dir="$1" leading="$2" out argument i
+  shift 2
+  local -a expected=() printed=() actual=()
+  [[ -z "$leading" ]] || expected=("$leading")
+  out="$(must_capture "$WF/swf" log "$@")" || exit 1
+  mapfile -t printed <<< "$out"
+  expected+=("${printed[@]}")
+  rm -f "$dir/argv" "$dir/calls"
+  "$WF/swf" log "$@" -O > "$dir/stdout" || fail "failed ($?): swf log $* -O"
+  [[ ! -s "$dir/stdout" ]] || fail "stdout not empty: swf log $* -O"
+  assert_eq call "$(cat "$dir/calls")" "one pager call: swf log $* -O"
+  while IFS= read -r -d '' argument; do actual+=("$argument"); done < "$dir/argv"
+  assert_eq "${#expected[@]}" "${#actual[@]}" "argument count: swf log $* -O"
+  for i in "${!expected[@]}"; do
+    assert_eq "${expected[i]}" "${actual[i]}" "argument $i: swf log $* -O"
+  done
+}
+
+# The workflow path holds characters a shell would split or expand.
+function test_log_open {
+  case_init log-open
+  new_workflow 'wf * $HOME '\''single'\'' "double"'
+  write_step 1 map opt.array=0-11 data.map.offset=0 data.map.total=12 next=gate
+  write_step 2 gate next=
+  write_payload 2 gate <<'EOF'
+if [[ ! -f "$SWF_ROOT/gate" ]]; then touch "$SWF_ROOT/gate"; "$SWF_CMD" next map; fi
+EOF
+  start_workflow
+  run_scheduler
+  assert_grep 'event=end' "$WF/swf.d/run/$RUN_ID/history"
+
+  local dir="$CASE/pager dir"
+  write_pager "$dir/pager"
+  export PAGER="'$dir/pager'"
+
+  assert_paged "$dir" ''
+  assert_paged "$dir" '' -s map -t 3
+  assert_paged "$dir" '' -s map
+  assert_eq 12 "$(must_capture "$WF/swf" log -s map | grep -c .)" 'whole array'
+  assert_paged "$dir" '' -s map --all
+  assert_eq 24 "$(must_capture "$WF/swf" log -s map --all | grep -c .)" 'every submission'
+  assert_paged "$dir" '' -s map -a -t 0
+  assert_paged "$dir" '' -s map -e 5
+  assert_paged "$dir" '' -s map --element=5 --back 1 --run "$RUN_ID"
+
+  # The option may come first, and has a long form.
+  rm "$dir/argv"
+  must "$WF/swf" log --open -s map -t 3
+  assert_file "$dir/argv"
+
+  PAGER="'$dir/pager' '--two words'" assert_paged "$dir" '--two words' -s map
+
+  # Without PAGER, or with an empty one, the pager is less.
+  local less_dir="$CASE/less bin"
+  write_pager "$less_dir/less"
+  export PATH="$less_dir:$PATH"
+  unset PAGER
+  assert_paged "$less_dir" '' -s map
+  export PAGER=''
+  assert_paged "$less_dir" '' -s map
+  export PAGER=$' \t\n '
+  assert_paged "$less_dir" '' -s map
+
+  # An INT to the pager's shell, as from Ctrl-C, must not replace the status.
+  local interrupted=0
+  PAGER='kill -INT "$$"; true' "$WF/swf" log -O || interrupted=$?
+  assert_eq 0 "$interrupted" 'status after an INT the pager survives'
+
+  # The pager inherits stdin, stdout and stderr.
+  local out
+  out="$(printf 'from-stdin\n' | PAGER='cat; true' "$WF/swf" log -O)" || fail 'pager failed'
+  assert_eq 'from-stdin' "$out" 'pager stdin and stdout'
+  out="$(PAGER='echo to-stderr >&2; true' "$WF/swf" log -O 2>&1 >/dev/null)" || fail 'pager failed'
+  assert_eq 'to-stderr' "$out" 'pager stderr'
+
+  export PAGER="'$dir/pager'"
+  local status=0
+  FAKE_PAGER_EXIT=7 "$WF/swf" log -s map -O || status=$?
+  assert_eq 7 "$status" 'exit status of the pager'
+
+  status=0
+  PAGER=no-such-pager "$WF/swf" log -O > "$CASE/out" 2> "$CASE/err" || status=$?
+  assert_eq 127 "$status" 'missing pager'
+  assert_grep 'no-such-pager' "$CASE/err"
+  assert_grep 'not found' "$CASE/err"
+  assert_eq '' "$(cat "$CASE/out")" 'stdout with a missing pager'
+
+  # Selection errors are those of swf log, and the pager is not started.
+  rm "$dir/calls"
+  local args plain_status open_status
+  for args in '-s nope' '-s map -t 99' '-s map -b 9' '-s map -e 13' '-r nope' \
+    '-t 0' '-s map -b x' '--path'; do
+    plain_status=0 open_status=0
+    # shellcheck disable=SC2086
+    "$WF/swf" log $args > /dev/null 2> "$CASE/plain.err" || plain_status=$?
+    # shellcheck disable=SC2086
+    "$WF/swf" log -O $args > "$CASE/out" 2> "$CASE/err" || open_status=$?
+    (( plain_status != 0 )) || fail "accepted: swf log $args"
+    assert_eq "$plain_status" "$open_status" "status of: swf log -O $args"
+    assert_eq "$(cat "$CASE/plain.err")" "$(cat "$CASE/err")" "stderr of: swf log -O $args"
+    assert_eq '' "$(cat "$CASE/out")" "stdout of: swf log -O $args"
+  done
+  for args in '--open=x' '--open=' '--open=-a'; do
+    status=0
+    "$WF/swf" log -s map "$args" > /dev/null 2> "$CASE/err" || status=$?
+    assert_eq 2 "$status" "status of: swf log $args"
+    assert_grep '--open takes no value' "$CASE/err"
+  done
+  assert_no_file "$dir/calls"
+
+  # Without -O, PAGER changes nothing.
+  local unset_output
+  unset_output="$(unset PAGER; "$WF/swf" log -s map --all 2>&1; printf 'status=%s' "$?")"
+  assert_eq "$unset_output" "$("$WF/swf" log -s map --all 2>&1; printf 'status=%s' "$?")" \
+    'output with PAGER set'
+  assert_no_file "$dir/calls"
+}
+
 function test_repeat_precedence {
   case_init repeat-precedence
   new_workflow wf
@@ -1546,6 +1680,7 @@ run_test 'on_failure=continue (step.swf and override) keeps going' test_on_failu
 run_test 'live start refusal, stop, cancellation, and --force' test_stop_and_force
 run_test 'log -s/-t selects last job; pending messages in status' test_log_status
 run_test 'log --element/--back/--all across map slices and submissions' test_log_selection
+run_test 'log -O opens the selected logs in the pager' test_log_open
 run_test 'repeat takes precedence over pending next' test_repeat_precedence
 run_test 'cyclic skip stops at loop bound' test_skip_loop_bound
 run_test 'first-step override and numeric/name selectors' test_first_step_override_and_selectors
