@@ -10,6 +10,8 @@ fi
 
 # The next controller expects a success or failure marker for each task.
 
+# BASH_ENV may have set -e, which would end the job before it records a failure.
+set +e
 SWF_RUN_DIR=''
 SWF__FAILED_DONE=0
 SWF__PAYLOAD_PID=''

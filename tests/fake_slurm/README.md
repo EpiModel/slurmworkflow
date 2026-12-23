@@ -22,9 +22,10 @@ fake_slurm_run
   too; command-line options win. Its NUL-delimited `argv` record preserves the
   exact argument boundaries for tests. Invalid array specifications are
   rejected at submission time.
-- **`squeue [-h] [-j id,...] [-o format]`** lists pending and running jobs.
-  Array members are displayed as `id_task`; `%i`, `%T`, and `%j` are supported
-  in the format. `-u` and `--me` are accepted and ignored.
+- **`squeue [-h] [-r] [-j id,...] [-o format]`** lists pending and running jobs.
+  Array members are displayed as `id_task`; pending ones share one line,
+  `id_[task,...]`, unless `-r` or `--array` is given. `%i`, `%T`, and `%j` are
+  supported in the format. `-u` and `--me` are accepted and ignored.
 - **`scancel id [...]`** cancels pending or running jobs. `id_task` cancels one
   array member. Unknown and already-finished jobs produce warnings but do not
   make the command fail.

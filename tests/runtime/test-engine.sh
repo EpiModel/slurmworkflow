@@ -176,7 +176,8 @@ EOF
     "--output=$CASE/work/out-%x-%A-%a.log" --export=NONE,FROM_EXPORT=yes array.sh)" \
     || fail 'array sbatch failed'
   assert_eq 1000 "$ID" 'first fake job id'
-  QUEUE="$(squeue -h -j 1000 -o '%i %T %j')"
+  assert_eq '1000_[2,3,4] PENDING unit-array' "$(squeue -h -j 1000 -o '%i %T %j')" 'pending tasks share one line'
+  QUEUE="$(squeue -h -r -j 1000 -o '%i %T %j')"
   assert_contains "$QUEUE" '1000_2 PENDING unit-array' 'pending array range'
   assert_contains "$QUEUE" '1000_3 PENDING unit-array' 'pending array middle'
   assert_contains "$QUEUE" '1000_4 PENDING unit-array' 'pending array end'
@@ -626,6 +627,22 @@ EOF
   run_scheduler
   assert_grep replaced "$WF/runs"
   assert_grep after "$WF/runs"
+}
+
+function test_bash_env_errexit {
+  case_init bash-env-errexit
+  new_workflow wf
+  write_step 1 failer
+  write_payload 1 failer <<'EOF'
+exit 23
+EOF
+  printf 'set -e\n' > "$CASE/startup"
+  export BASH_ENV="$CASE/startup" FAKE_SLURM_KEEP_ENV=BASH_ENV
+  start_workflow
+  run_scheduler
+  last_job_for_step 1_failer
+  assert_file "$WF/swf.d/run/$RUN_ID/failed/$STEP_JOB"
+  assert_eq 23 "$(< "$WF/swf.d/run/$RUN_ID/failed/$STEP_JOB")" 'exit code under set -e'
 }
 
 function test_payload_interpreter {
@@ -1186,6 +1203,17 @@ EOF
   assert_not_grep 'repeat=' "$PENDING"
   assert_grep 'origin.step=' "$PENDING"
 
+  # An invalid key in the file is refused, and the pending override is kept.
+  cp "$PENDING" "$CASE/before.swf"
+  local bad
+  for bad in opt.dependency=afterany:999999 opt.bogus=1 opt.time= on_failure=maybe; do
+    printf '#!swf-v1\n%s\n' "$bad" > "$CASE/invalid.swf"
+    if "$WF/swf" override target --from "$CASE/invalid.swf" > /dev/null 2> "$CASE/invalid.err"; then fail "accepted --from a file with $bad"; fi
+    assert_grep "override not written: ${bad%%=*}: " "$CASE/invalid.err"
+    cmp -s "$CASE/before.swf" "$PENDING" || fail "$bad changed the pending override"
+  done
+  assert_eq "$PENDING" "$(find "${PENDING%/*}" -type f)" 'no temporary file left'
+
   # Duplicate keys and malformed values are rejected as data, never executed.
   cat > "$CASE/bad.swf" <<'EOF'
 #!swf-v1
@@ -1341,13 +1369,12 @@ function test_invalid_option_at_runtime {
     assert_eq 0 "$(grep -c ' event=submit ' "$WF/swf.d/run/$RUN_ID/history")" "nothing submitted for $BAD"
   done
 
-  # An override built --from a file is checked too (opt.dependency would hang).
-  case_init invalid-option-from
+  # A pending override written by hand is checked too (opt.dependency would hang).
+  case_init invalid-option-override
   new_workflow wf
   write_step 1 one
   start_workflow
-  printf '#!swf-v1\nopt.dependency=afterany:999999\n' > "$CASE/from.swf"
-  must "$WF/swf" override one --from "$CASE/from.swf" > /dev/null
+  printf '#!swf-v1\nopt.dependency=afterany:999999\n' > "$WF/swf.d/run/$RUN_ID/msg/override/one.swf"
   run_scheduler
   assert_grep 'reason=invalid_option:opt.dependency' "$WF/swf.d/run/$RUN_ID/history"
   assert_eq 0 "$(grep -c ' event=submit ' "$WF/swf.d/run/$RUN_ID/history")" 'nothing submitted for dependency'
@@ -1403,6 +1430,29 @@ function test_messages_stopped_run {
   if SWF_RUN_ID="$OLD_RUN" "$WF/swf" next two > /dev/null 2> "$CASE/old.err"; then fail 'next accepted on a replaced run'; fi
   assert_grep "run $OLD_RUN is stopped" "$CASE/old.err"
   must "$WF/swf" next two > /dev/null 2>&1
+}
+
+function test_messages_ended_run {
+  local payload event
+  for payload in true false; do
+    case_init "ended-run-$payload"
+    new_workflow wf
+    write_step 1 one
+    write_step 2 two next=
+    write_payload 1 one <<< "$payload"
+    start_workflow
+    run_scheduler
+    event=end
+    [[ "$payload" == true ]] || event=error
+    assert_contains "$(tail -n 1 "$WF/swf.d/run/$RUN_ID/history")" " event=$event " 'last event'
+    if "$WF/swf" next two > /dev/null 2> "$CASE/next.err"; then fail "next accepted after event=$event"; fi
+    assert_grep "run $RUN_ID has ended; start a new one with swf start -s <step>" "$CASE/next.err"
+    if "$WF/swf" override two --opt time=1 > /dev/null 2> "$CASE/override.err"; then fail "override accepted after event=$event"; fi
+    assert_grep "run $RUN_ID has ended" "$CASE/override.err"
+    assert_no_file "$WF/swf.d/run/$RUN_ID/msg/next.swf"
+    assert_no_file "$WF/swf.d/run/$RUN_ID/msg/override/two.swf"
+    assert_no_file "$WF/swf.d/run/$RUN_ID/lock"
+  done
 }
 
 function test_numeric_references {
@@ -1594,9 +1644,67 @@ function test_stop_reports_scancel_failure {
   assert_grep 'may still run' "$CASE/stop.err"
   assert_grep 'stopped=' "$WF/swf.d/run/current.swf"
   assert_grep 'cancel_failed=' "$WF/swf.d/run/$RUN_ID/history"
+  assert_grep 'run swf stop again' "$CASE/stop.err"
   # The controller still sees the stop and submits nothing.
   run_scheduler
   assert_eq 0 "$(grep -c ' event=submit ' "$WF/swf.d/run/$RUN_ID/history")" 'nothing submitted after stop'
+}
+
+function test_stop_again {
+  case_init stop-again
+  new_workflow wf
+  write_step 1 one opt.array=0-1
+  start_workflow
+  must fake_slurm_run --one > /dev/null
+  local first_run="$RUN_ID" history="$WF/swf.d/run/$RUN_ID/history" job ctrl
+  last_job_for_step 1_one
+  job="$STEP_JOB"
+  ctrl="$(sed -n 's/.* event=submit .*ctrl=\([0-9]*\).*/\1/p' "$history")"
+  if FAKE_SLURM_SCANCEL_FAIL=1 "$WF/swf" stop 2> /dev/null; then fail 'stop hid a scancel failure'; fi
+  sed -i 's/^stopped=.*/stopped=first-stop/' "$WF/swf.d/run/current.swf"
+
+  # Jobs may remain: start refuses, whatever a late controller added to the history.
+  if "$WF/swf" start > /dev/null 2> "$CASE/start.err"; then fail 'start accepted after a failed stop'; fi
+  assert_grep 'run swf stop again' "$CASE/start.err"
+  printf 'time=now event=submit step=1_one job=%s ctrl=%s\n' "$job" "$ctrl" >> "$history"
+  if "$WF/swf" start > /dev/null 2>&1; then fail 'start accepted after a late submission'; fi
+  if FAKE_SLURM_SCANCEL_FAIL=1 "$WF/swf" stop 2> /dev/null; then fail 'the second stop hid a scancel failure'; fi
+  if "$WF/swf" start > /dev/null 2>&1; then fail 'start accepted after two failed stops'; fi
+
+  must "$WF/swf" stop
+  assert_eq CANCELLED "$(< "$FAKE_SLURM_DIR/jobs/$job/state")" 'step job cancelled'
+  assert_eq CANCELLED "$(< "$FAKE_SLURM_DIR/jobs/$ctrl/state")" 'controller cancelled'
+  assert_grep 'stopped=first-stop' "$WF/swf.d/run/current.swf"
+
+  # Cancelled jobs can take a while to complete: start does not wait for them.
+  printf 'RUNNING\n' > "$FAKE_SLURM_DIR/jobs/$job/state"
+  start_workflow
+  [[ "$RUN_ID" != "$first_run" ]] || fail 'the restart did not create a new run'
+}
+
+# The run is stopped or replaced while the controller submits its jobs.
+function test_controller_cancels_inactive_run {
+  local change edit id
+  for change in stopped replaced; do
+    edit='s/^started=.*/stopped=now/'
+    [[ "$change" == stopped ]] || edit='s/^id=.*/id=another-run/'
+    case_init "run-$change"
+    new_workflow wf
+    write_step 1 one
+    start_workflow
+    mkdir -p "$CASE/bin"
+    cat > "$CASE/bin/sbatch" <<EOF
+#!/bin/bash
+sed -i '$edit' '$WF/swf.d/run/current.swf'
+exec '$FAKE_BIN/sbatch' "\$@"
+EOF
+    chmod +x "$CASE/bin/sbatch"
+    SLURM_JOB_ID=500 PATH="$CASE/bin:$PATH" bash "$WF/swf.d/controller.sh" \
+      "$WF" "$RUN_ID" first 1_one > "$CASE/ctrl.out" 2>&1 || fail "controller failed: $(< "$CASE/ctrl.out")"
+    for id in 1001 1002; do
+      assert_eq CANCELLED "$(< "$FAKE_SLURM_DIR/jobs/$id/state")" "job $id of a $change run"
+    done
+  done
 }
 
 function test_start_restores_executable_bit {
@@ -1697,6 +1805,7 @@ run_test 'first-step override and numeric/name selectors' test_first_step_overri
 run_test 'override from/reset and .swf validation' test_from_reset_and_parser
 run_test 'TERM-killed payload writes marker 143 and stops the run' test_term_kill_marker
 run_test 'payload shell isolates state and reads BASH_ENV' test_payload_shell
+run_test 'exit code is recorded when BASH_ENV sets -e' test_bash_env_errexit
 run_test 'payload uses the job Bash, preserves stdin and rejects top-level return' test_payload_interpreter
 run_test 'payload receives USR1 and USR2 and controls exit status' test_payload_notifications
 run_test 'payload cleanup finishes before the job exits' test_payload_cleanup
@@ -1709,6 +1818,7 @@ run_test 'self-override keeps a pending continuation slice' test_self_override_k
 run_test 'invalid option at run time stops with invalid_option' test_invalid_option_at_runtime
 run_test 'sbatch_failed and step_not_found carry detail' test_sbatch_failure_detail
 run_test 'next/override refused on stopped or missing runs' test_messages_stopped_run
+run_test 'next/override refused once the run ended or failed' test_messages_ended_run
 run_test 'numeric references accepted with a note' test_numeric_references
 run_test 'swf next records event=replace' test_next_replace_event
 run_test 'swf check lists problems; swf start refuses' test_check_and_start_refusal
@@ -1717,6 +1827,8 @@ run_test 'failed first sbatch leaves no run' test_failed_first_sbatch
 run_test 'start lock refuses a concurrent start' test_start_lock
 run_test 'CRLF fix leaves user files alone' test_crlf_scope
 run_test 'swf stop reports scancel failures' test_stop_reports_scancel_failure
+run_test 'swf stop again cancels what a failed stop left; start waits for it' test_stop_again
+run_test 'controller cancels its jobs when the run was stopped or replaced' test_controller_cancels_inactive_run
 run_test 'purged job ids count as not queued' test_squeue_purged_ids
 run_test 'first controller waits for swf start to write current.swf' test_first_controller_waits_for_start
 run_test 'swf start restores its executable bit' test_start_restores_executable_bit
