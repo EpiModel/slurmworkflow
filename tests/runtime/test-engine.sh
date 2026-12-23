@@ -1029,17 +1029,9 @@ EOF
   export PAGER=$' \t\n '
   assert_paged "$less_dir" '' -s map
 
-  # The status is the pager's after an INT it survives, as with Ctrl-C in less.
-  cat > "$dir/interrupt" <<'EOF'
-#!/bin/bash
-# Signal the parent only if it is the pager's shell, never the test suite.
-parent="$(tr '\0' '\n' < "/proc/$PPID/cmdline")"
-[[ "$parent" == sh$'\n'-c$'\n'*$'\n'swf$'\n'* ]] || exit 98
-kill -INT "$PPID"
-EOF
-  chmod +x "$dir/interrupt"
+  # An INT to the pager's shell, as from Ctrl-C, must not replace the status.
   local interrupted=0
-  PAGER="'$dir/interrupt'" "$WF/swf" log -O || interrupted=$?
+  PAGER='kill -INT "$$"; true' "$WF/swf" log -O || interrupted=$?
   assert_eq 0 "$interrupted" 'status after an INT the pager survives'
 
   # The pager inherits stdin, stdout and stderr.
