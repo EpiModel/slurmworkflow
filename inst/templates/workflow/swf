@@ -40,8 +40,8 @@ User commands:
   start [-s <step>] [-d <dir>] [--force]  start a run
   stop                                    stop the current run
   status                                  show the current run
-  log [-s <step>] [-t <task>|-e <i>] [-b <n>|-a] [-r <run>]
-                                          print log paths
+  log [-s <step>] [-t <task>|-e <i>] [-b <n>|-a] [-r <run>] [-O]
+                                          print log paths, or open them
   steps                                   list workflow steps
   runs                                    list runs, newest last
   check                                   validate the workflow files
@@ -67,9 +67,9 @@ function command_usage {
     log)
       cat <<'EOF'
 usage: swf log [-s|--step <step>] [-t|--task <task> | -e|--element <i>]
-               [-b|--back <n> | -a|--all] [-r|--run <run-id>]
+               [-b|--back <n> | -a|--all] [-r|--run <run-id>] [-O|--open]
 
-Print log paths, one per line; nothing is read or followed. For example:
+Print log paths, one per line; without -O nothing is read. For example:
   less "$(swf log -s fit -t 0)"    tail -f "$(swf log)"    swf log -s fit | xargs tail
 
 Without --step: the controller log of the run.
@@ -81,6 +81,8 @@ Without --step: the controller log of the run.
                  --element, n map executions
   -a, --all      every submission of the step in the run
   -r, --run      run id (default: the current run; see swf runs)
+  -O, --open     open the selected logs in $PAGER (default: less), all in one
+                 call; print nothing and exit with the status of the pager
 EOF
       ;;
     steps) printf 'usage: swf steps\n' ;;
@@ -690,11 +692,23 @@ function cmd_runs {
   done
 }
 
-# Print log paths, one per line, for `less "$(swf log ...)"` or `| xargs ...`.
+# Print the paths one per line, or open them when the first argument is 1.
+function emit_logs {
+  local open="$1" pager="${PAGER:-less}"
+  shift
+  if (( open )); then
+    # The shell parses PAGER, as git does; the paths are never re-split.
+    exec sh -c "$pager \"\$@\"" swf "$@"
+  fi
+  printf '%s\n' "$@"
+}
+
+# Print log paths for `less "$(swf log ...)"` or `| xargs ...`, or page them.
 function cmd_log {
-  local step='' task='' element='' back='' run_id='' all=0
+  local step='' task='' element='' back='' run_id='' all=0 open=0
   while (( $# > 0 )); do
     case "$1" in
+      --open=*) swf_error '--open takes no value'; return 2 ;;
       --*=*) set -- "${1%%=*}" "${1#*=}" "${@:2}"; continue ;;
     esac
     case "$1" in
@@ -708,6 +722,7 @@ function cmd_log {
       -b|--back) back="$2"; shift 2 ;;
       -r|--run) run_id="$2"; shift 2 ;;
       -a|--all) all=1; shift ;;
+      -O|--open) open=1; shift ;;
       -h|--help) command_usage log; return 0 ;;
       *) swf_error "unknown log argument: $1"; return 2 ;;
     esac
@@ -736,7 +751,7 @@ function cmd_log {
 
   if [[ -z "$step" ]]; then
     [[ -f "$log_dir/controller.out" ]] || { swf_error 'controller log not found'; return 1; }
-    printf '%s\n' "$log_dir/controller.out"
+    emit_logs "$open" "$log_dir/controller.out"
     return 0
   fi
 
@@ -805,24 +820,23 @@ function cmd_log {
     fi
     file="$log_dir/${step_id}_${jobs[found]}_$((pos - offset)).out"
     [[ -f "$file" ]] || { swf_error "log not found: $file"; return 1; }
-    printf '%s\n' "$file"
+    emit_logs "$open" "$file"
     return 0
   fi
 
-  local first=$((count - 1 - back)) last=$((count - 1)) name task_id printed=0
+  local first=$((count - 1 - back)) last=$((count - 1)) name task_id
   (( all )) && first=0
   if (( first < 0 )); then
     swf_error "$step_id has $count submission(s) in run $run_id; --back $back is too far"
     return 1
   fi
   (( all )) || last="$first"
-  local -a by_task=()
+  local -a by_task=() paths=()
   for (( i = first; i <= last; i++ )); do
     if [[ -n "$task" ]]; then
       file="$log_dir/${step_id}_${jobs[i]}_${task}.out"
       if [[ -f "$file" ]]; then
-        printf '%s\n' "$file"
-        printed=$((printed + 1))
+        paths+=("$file")
       fi
       continue
     fi
@@ -835,12 +849,9 @@ function cmd_log {
       [[ "$task_id" =~ ^[0-9]+$ ]] || continue
       by_task[10#$task_id]="$file"
     done
-    if (( ${#by_task[@]} > 0 )); then
-      printf '%s\n' "${by_task[@]}"
-      printed=$((printed + ${#by_task[@]}))
-    fi
+    paths+=(${by_task[@]+"${by_task[@]}"})
   done
-  if (( printed == 0 )); then
+  if (( ${#paths[@]} == 0 )); then
     if [[ -n "$task" ]]; then
       swf_error "no log for task $task of $step_id"
     else
@@ -848,6 +859,7 @@ function cmd_log {
     fi
     return 1
   fi
+  emit_logs "$open" "${paths[@]}"
 }
 
 function swf_merge_load {

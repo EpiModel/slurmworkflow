@@ -49,7 +49,9 @@
 - `swf log` prints log paths, one per line, for `less "$(swf log ...)"` or
   `| xargs`. It selects an array task (`-t`), a map element across
   `max_array_size` slices (`-e`), earlier submissions (`-b`) or all of them
-  (`-a`); every option has a long form (`--step`, `--task`, ...).
+  (`-a`); every option has a long form (`--step`, `--task`, ...). With `-O`
+  (`--open`) the selected logs are opened together in `$PAGER` (or `less`)
+  instead of being printed.
 - Each step log starts with the node and the number of CPUs of the job
   (`SLURMD_NODENAME`, `SLURM_CPUS_ON_NODE`), and ends with a two-line table of
   the payload's exit code and time used, like `system.time()`: elapsed, user,
