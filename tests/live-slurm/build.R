@@ -9,16 +9,19 @@ if (!nzchar(partition)) stop("Set SWF_TEST_PARTITION to your Slurm partition.")
 setup <- Sys.getenv("SWF_TEST_R_SETUP")
 loader <- if (nzchar(setup)) readLines(setup) else character()
 stopifnot(dir.create(output))
-scripts <- file.path("tests", "live-slurm", c("run.sh", "verify.sh"))
+scripts <- file.path("tests", "live-slurm", c("run.sh", "verify.sh", "failures.sh"))
 stopifnot(all(file.copy(scripts, output)))
 
 defaults <- list(
   partition = partition,
   `cpus-per-task` = 1, mem = "512M", time = "00:02:00"
 )
-build <- function(name, payload, options = NULL) {
+build <- function(name, payload, options = NULL, on_failure = "stop") {
   wf <- create_workflow(name, defaults, output)
-  wf <- add_workflow_step(wf, step_tmpl_bash_lines(payload), options, step_name = "probe")
+  wf <- add_workflow_step(
+    wf, step_tmpl_bash_lines(payload), options,
+    step_name = "probe", on_failure = on_failure
+  )
   after <- step_tmpl_bash_lines(
     'echo "after $SLURM_JOB_ID" >> "$SWF_RUN_DIR/events"'
   )
@@ -64,3 +67,32 @@ build("cleanup", c(
   'trap - EXIT',
   'exit 35'
 ))
+
+# Failure probes, run by failures.sh. Each payload acts only on its own job.
+build("task-fails", c(
+  'if [[ "$SLURM_ARRAY_TASK_ID" == 1 ]]; then exit 23; fi'
+), list(array = "0-2"))
+
+# `%1` keeps task 2 in the queue while task 0 cancels it.
+cancel_last_task <- c(
+  'if [[ "$SLURM_ARRAY_TASK_ID" == 0 ]]; then',
+  '  scancel "${SLURM_ARRAY_JOB_ID}_2"',
+  '  sleep 5',
+  'fi',
+  'echo "ran $SLURM_ARRAY_TASK_ID" >> "$SWF_RUN_DIR/events"'
+)
+build("task-cancelled", cancel_last_task, list(array = "0-2%1"))
+build("cancelled-continue", cancel_last_task, list(array = "0-2%1"), on_failure = "continue")
+
+# Kill the wrapper as the out-of-memory killer would. `scancel --signal=KILL`
+# is an ordinary cancellation: the wrapper gets a grace period to record it.
+build("wrapper-killed", c(
+  'kill -KILL "$PPID"',
+  'kill -KILL "$$"',
+  'echo "survived" >> "$SWF_RUN_DIR/events"'
+))
+
+build("time-limit", c(
+  'sleep 3600',
+  'echo "survived" >> "$SWF_RUN_DIR/events"'
+), list(time = "00:01:00"))

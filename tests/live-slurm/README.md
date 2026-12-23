@@ -1,8 +1,8 @@
-# Signal handling on real Slurm
+# Signals and failures on real Slurm
 
-These are manual release tests. `build.R` creates two portable workflow
-directories and copies the runner and verifier beside them. Only `run.sh`
-submits jobs. The tests are excluded from the R source package.
+These are manual release tests. `build.R` creates portable workflow
+directories and copies the scripts beside them. Only `run.sh` and
+`failures.sh start` submit jobs. The tests are excluded from the R source package.
 
 ## Build locally
 
@@ -23,11 +23,11 @@ variables **before building**:
   Leave unset when `Rscript` is already available in batch jobs.
 
 The cleanup test needs `setsid` and `Rscript` on the compute node.
-Both tests need a shared workflow directory.
-Each payload requests one processor, 512 megabytes and two minutes. A
+All tests need a shared workflow directory.
+Each signal payload requests one processor, 512 megabytes and two minutes. A
 successful test pair uses three payload jobs and five short controller jobs.
 
-## Run on the login node
+## Signal tests: run on the login node
 
 ```bash
 cd ~/projects/signal-check
@@ -59,9 +59,38 @@ saved runs without submitting jobs, keep both workflow directories including
 `swf.d/run` and `log`, and run `bash tests/live-slurm/verify.sh /path/to/copy`
 from the checkout. It checks the latest run of each workflow.
 
-## Reference run
+## Failure tests
 
-On 2026-12-22 both probes from `59e81e8` passed on Slurm 22.05.10 with R 4.6.1.
+Each payload fails, cancels or kills its own job, so nothing has to be sent
+from the login node:
+
+```bash
+bash failures.sh start
+bash failures.sh verify   # once the runs are over
+```
+
+Add workflow names to run or check only some of them. `verify` does not wait:
+it prints `UNFINISHED` for a run in progress and can be repeated.
+
+| Workflow | What happens | Expected |
+|---|---|---|
+| `task-fails` | array task 1 of 0-2 exits with 23 | stops, `failed=1` |
+| `task-cancelled` | task 2 is cancelled before it starts | stops, `missing=1` |
+| `cancelled-continue` | same, with `on_failure = "continue"` | next step runs, task 2 listed as missing |
+| `wrapper-killed` | the wrapper gets `SIGKILL`, as when out of memory | stops, `missing=1` |
+| `time-limit` | the payload outlasts its 1 minute limit | stops, marker 143 |
+
+`time-limit` ends after the cluster's `OverTimeLimit`, which can add several
+minutes. `start` also checks that `swf status` shows the first controller.
+Do not use `scancel --signal=KILL` to imitate a killed wrapper: Slurm treats
+it as an ordinary cancellation, and the wrapper has time to record 143.
+
+## Reference runs
+
+On 2026-12-23 the five failure tests passed at `bf482dc` on Slurm 22.05.10,
+with an `OverTimeLimit` of 10 minutes.
+
+On 2026-12-22 both signal probes from `59e81e8` passed on Slurm 22.05.10 with R 4.6.1.
 The notification payload received `USR2` at 1 second and `USR1` at 30
 seconds. The termination payload recorded `gone` and `cleanup complete`
 at 5 seconds. The verifier checks the events regardless of their timing.
