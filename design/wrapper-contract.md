@@ -83,8 +83,8 @@ slurmworkflow version whose engine you copied. `reserved` must contain
 `dependency job-name output parsable export export-file`.
 
 **Engine checks:** `swf check`, `swf override` before writing, and every
-controller before submitting validate each `opt.*` key of the submission: the name is in `valid`,
-not in `reserved`, and not empty, and the value is not empty. They also
+controller before submitting validate each `opt.*` key of the submission: the
+name is in `valid`, not in `reserved`, and not empty, and the value is not empty. They also
 check `skip` and `repeat` (`1` or `0`) and `on_failure`. A controller that
 finds an invalid option records `event=error reason=invalid_option:<key>` and
 exits 1.

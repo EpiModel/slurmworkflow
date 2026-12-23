@@ -104,8 +104,8 @@ create_workflow <- function(wf_name, default_sbatch_opts,
 #' @section Step Template:
 #' A step template is a function with signature `function(instructions_script,
 #' wf_vars, wf_summary, sbatch_opts, ...)`. It writes `instructions_script` and
-#' any other file needed by the step, and returns `NULL`, `list()`, or a list containing optional named
-#' `sbatch_opts` and `data` lists. Data names are flat; `map.total` is written
+#' any other file needed by the step, and returns `NULL`, `list()`, or a list
+#' containing optional named `sbatch_opts` and `data` lists. Data names are flat; `map.total` is written
 #' as `data.map.total` in `step.swf`.
 #'
 #' @inheritSection create_workflow SBATCH Options
