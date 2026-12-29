@@ -18,6 +18,8 @@
 - Each `instructions.sh` runs in a separate Bash with `-e` and the job's
   standard input. `exit 0` ends the payload successfully. Replace top-level
   `return` with `exit`. Rebuild existing workflows to pick up the wrapper.
+- `srun` works inside a step: it sees the environment of the step, and the
+  memory limit of the controller no longer conflicts with `mem`.
 - The job wrapper forwards `USR1` and `USR2` to the payload and resumes
   waiting. On termination it records the failure before waiting for cleanup.
 

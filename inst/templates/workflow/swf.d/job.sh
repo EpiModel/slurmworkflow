@@ -225,6 +225,9 @@ export SWF__CUR_DIR="$STEP_DIR"
 export SWF__INSTRUCTIONS_SCRIPT="$STEP_DIR/instructions.sh"
 export SWF_SUBMISSION
 
+# --export=NONE applies to this job only: srun must see the step's environment.
+unset SLURM_EXPORT_ENV
+
 if [[ ! -f "$SWF__INSTRUCTIONS_SCRIPT" ]]; then
   swf_preflight_error "instructions not found: $SWF__INSTRUCTIONS_SCRIPT"
 fi
