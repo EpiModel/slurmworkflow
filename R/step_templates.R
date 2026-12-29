@@ -12,6 +12,7 @@
 #'
 #' @export
 step_tmpl_bash_lines <- function(bash_lines) {
+  force(bash_lines)
   function(instructions_script, ...) {
     helper_write_instructions(bash_lines, instructions_script)
     list()
@@ -50,14 +51,24 @@ step_tmpl_bash_script <- function(bash_script) {
 #' @inheritSection step_tmpl_bash_lines Step Templates
 #' @export
 step_tmpl_rscript <- function(r_script, setup_lines = NULL) {
+  force(r_script)
+  force(setup_lines)
   function(instructions_script, wf_vars, ...) {
-    step_dir <- wf_vars[["SWF__CUR_DIR"]]
-    r_script <- copy_step_script(r_script, step_dir)
-    instructions <- paste0("Rscript \"", r_script, "\"")
-    instructions <- helper_use_setup_lines(instructions, setup_lines)
-    helper_write_instructions(instructions, instructions_script)
+    write_rscript_payload(r_script, setup_lines, instructions_script, wf_vars)
     list()
   }
+}
+
+# Copy the script into the step and write the instructions that run it.
+#' @keywords internal
+#' @noRd
+write_rscript_payload <- function(r_script, setup_lines, instructions_script,
+                                  wf_vars) {
+  copy_step_script(r_script, wf_vars[["SWF__CUR_DIR"]])
+  # Expanded when the step runs: the workflow may have been moved or renamed.
+  instructions <- "Rscript \"$SWF__CUR_DIR/script.R\""
+  instructions <- helper_use_setup_lines(instructions, setup_lines)
+  helper_write_instructions(instructions, instructions_script)
 }
 
 #' Helper Function to Consistently Prepend Setup Lines
@@ -80,7 +91,8 @@ helper_use_setup_lines <- function(instructions, setup_lines) {
 #' argument or loaded by the function itself.
 #'
 #' A function defined in the global environment is serialized without that
-#' environment: the objects it uses from there do not exist when the step runs.
+#' environment: the objects and functions it uses from there do not exist when
+#' the step runs.
 #' A warning names them when the function is created at build time (requires
 #' the `codetools` package).
 #'
@@ -92,16 +104,13 @@ helper_use_setup_lines <- function(instructions, setup_lines) {
 #' @export
 step_tmpl_do_call <- function(what, args, setup_lines = NULL) {
   warn_global_function(what, "what", "args")
+  force(setup_lines)
   do_call_data <- list(what = what, args = args)
 
   function(instructions_script, wf_vars, ...) {
-    step_dir <- wf_vars[["SWF__CUR_DIR"]]
     r_script <- file.path(get_templates_dir(), "step_tmpl_do_call.R")
-    r_script <- copy_step_script(r_script, step_dir)
-    instructions <- paste0("Rscript \"", r_script, "\"")
-    instructions <- helper_use_setup_lines(instructions, setup_lines)
-    saveRDS(do_call_data, file.path(step_dir, "do_call.rds"))
-    helper_write_instructions(instructions, instructions_script)
+    write_rscript_payload(r_script, setup_lines, instructions_script, wf_vars)
+    saveRDS(do_call_data, file.path(wf_vars[["SWF__CUR_DIR"]], "do_call.rds"))
     list()
   }
 }
@@ -119,7 +128,7 @@ step_tmpl_do_call <- function(what, args, setup_lines = NULL) {
 #' @param MoreArgs A list of fixed arguments passed to every function call.
 #' @param max_array_size Maximum number of array jobs submitted at once. If the
 #'   map is larger, the first array task writes a continuation for the next
-#'   slice.
+#'   slice: see "Large maps" in [step_tmpl_map()].
 #' @param array_throttle Optional positive whole number `k`: at most `k` array
 #'   tasks run simultaneously. Appended as `%k` to every `array` option of the
 #'   step, including continuations and [set_map_size()] overrides. Do not set
@@ -132,6 +141,15 @@ step_tmpl_do_call <- function(what, args, setup_lines = NULL) {
 #' cover exactly the expected slice (`0` to
 #' `min(max_array_size, total - offset) - 1`), for example after an override of
 #' `array` that is inconsistent with the map data.
+#'
+#' @section Large maps:
+#' When `max_array_size` splits a map, the first task of each batch (task 0)
+#' queues the next batch after `setup_lines`, before it calls `FUN`. If that task
+#' fails in its setup, loses its node or is cancelled before then, the next batch
+#' is never queued. With `on_failure = "continue"`, the workflow then goes on
+#' without the remaining batches. The sign is a task 0 that failed or is missing
+#' in `swf status`, and no logs for the later batches. Run the map again with
+#' `swf start -s <step>`.
 #' @inheritParams step_tmpl_rscript
 #' @inherit step_tmpl_bash_lines return
 #' @inheritSection step_tmpl_bash_lines Step Templates
@@ -139,6 +157,7 @@ step_tmpl_do_call <- function(what, args, setup_lines = NULL) {
 step_tmpl_map <- function(FUN, ..., MoreArgs = NULL, setup_lines = NULL,
                           max_array_size = Inf, array_throttle = NULL) {
   warn_global_function(FUN, "FUN", "MoreArgs")
+  force(setup_lines)
   dots <- list(...)
   if (length(dots) == 0L) {
     stop("`step_tmpl_map` requires at least one iterator.")
@@ -171,13 +190,9 @@ step_tmpl_map <- function(FUN, ..., MoreArgs = NULL, setup_lines = NULL,
   map_data <- list(FUN = FUN, dots = dots, MoreArgs = MoreArgs)
 
   function(instructions_script, wf_vars, ...) {
-    step_dir <- wf_vars[["SWF__CUR_DIR"]]
     r_script <- file.path(get_templates_dir(), "step_tmpl_map.R")
-    r_script <- copy_step_script(r_script, step_dir)
-    instructions <- paste0("Rscript \"", r_script, "\"")
-    instructions <- helper_use_setup_lines(instructions, setup_lines)
-    saveRDS(map_data, file.path(step_dir, "map.rds"))
-    helper_write_instructions(instructions, instructions_script)
+    write_rscript_payload(r_script, setup_lines, instructions_script, wf_vars)
+    saveRDS(map_data, file.path(wf_vars[["SWF__CUR_DIR"]], "map.rds"))
     list(
       sbatch_opts = list(
         array = paste0(
@@ -204,6 +219,7 @@ step_tmpl_map <- function(FUN, ..., MoreArgs = NULL, setup_lines = NULL,
 #' @export
 step_tmpl_do_call_script <- function(r_script, args = list(),
                                      setup_lines = NULL) {
+  force(r_script)
   f <- function(with_args) with(with_args, source(r_script, local = TRUE))
   step_tmpl_do_call(
     what = f,
@@ -222,6 +238,7 @@ step_tmpl_do_call_script <- function(r_script, args = list(),
 step_tmpl_map_script <- function(r_script, ..., MoreArgs = NULL,
                                  setup_lines = NULL, max_array_size = Inf,
                                  array_throttle = NULL) {
+  force(r_script)
   f <- function(...) with(list(...), source(r_script, local = TRUE))
   step_tmpl_map(
     FUN = f,
@@ -243,10 +260,16 @@ warn_global_function <- function(f, argument, pass_through) {
       !requireNamespace("codetools", quietly = TRUE)) {
     return(invisible(character()))
   }
-  variables <- codetools::findGlobals(f, merge = FALSE)[["variables"]]
-  used <- variables[vapply(
-    variables, exists, logical(1L), envir = globalenv(), inherits = FALSE
-  )]
+  names_used <- codetools::findGlobals(f, merge = FALSE)
+  in_global <- function(names, mode) {
+    Filter(function(name) {
+      exists(name, envir = globalenv(), mode = mode, inherits = FALSE)
+    }, names)
+  }
+  used <- unique(c(
+    in_global(names_used[["variables"]], "any"),
+    in_global(names_used[["functions"]], "function")
+  ))
   if (length(used) > 0L) {
     warning(
       "`", argument, "` is defined in the global environment and uses ",

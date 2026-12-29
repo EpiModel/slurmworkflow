@@ -24,7 +24,8 @@ argument or loaded by the function itself.
 }
 \details{
 A function defined in the global environment is serialized without that
-environment: the objects it uses from there do not exist when the step runs.
+environment: the objects and functions it uses from there do not exist when
+the step runs.
 A warning names them when the function is created at build time (requires
 the \code{codetools} package).
 }

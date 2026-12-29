@@ -82,9 +82,9 @@ names). `swf override` uses them to validate and merge. Write the rules of the
 slurmworkflow version whose engine you copied. `reserved` must contain
 `dependency job-name output parsable export export-file`.
 
-**Engine checks:** `swf check` and every controller, before submitting,
-validate each `opt.*` key of the chosen submission: the name is in `valid`,
-not in `reserved`, and not empty, and the value is not empty. They also
+**Engine checks:** `swf check`, `swf override` before writing, and every
+controller before submitting validate each `opt.*` key of the submission: the
+name is in `valid`, not in `reserved`, and not empty, and the value is not empty. They also
 check `skip` and `repeat` (`1` or `0`) and `on_failure`. A controller that
 finds an invalid option records `event=error reason=invalid_option:<key>` and
 exits 1.
@@ -145,8 +145,8 @@ exits 1.
   - `skip=1` (or a map size of 0) does not submit; the step's `next` (or
     N+1) follows.
   - Messages go to the run in `$SWF_RUN_ID`, else the current run. A stopped
-    run, or a run directory that does not exist, refuses them (`swf` exits
-    non-zero).
+    run, an ended run (last event `end` or `error`), or a run directory that
+    does not exist, refuses them (`swf` exits non-zero).
 - `next` and `override` are **dangerous**: they can loop forever or skip
   work. Document them as such and prefer a static `next` at build time.
 
@@ -225,7 +225,9 @@ exits 1.
   claim, skip, replace, end, stop, error. Errors carry a reason with detail
   (`step_failed:<N>_<name>`, `step_not_found:<value>`,
   `invalid_option:<key>`, `sbatch_failed:<N>_<name>`, `lock_timeout`). `swf status` and `swf log` read it.
-- `swf stop` marks the run stopped and cancels its queued jobs. A controller
-  of a stopped or replaced run exits without submitting.
+- `swf stop` marks the run stopped and cancels its jobs. If a cancellation
+  fails, it exits non-zero and `swf start` refuses until another `swf stop`
+  succeeds. A controller of a stopped or replaced run exits without submitting,
+  or cancels the jobs it was submitting.
 - Nothing needs R, Python or `sacct` on the cluster: bash 4.2, coreutils,
   `sbatch`, `squeue`, `scancel`.

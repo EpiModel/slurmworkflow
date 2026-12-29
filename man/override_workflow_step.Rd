@@ -21,8 +21,8 @@ override_workflow_step(
 
 \item{sbatch_opts}{Optional named list of sbatch options to set.}
 
-\item{data}{Optional named list of flat data keys to set, for example
-\code{list(map.total = 20)}.}
+\item{data}{Optional named list of flat data keys to set. Use
+\code{\link[=set_map_size]{set_map_size()}} to change the size of a map.}
 
 \item{skip}{Skip this submission and follow the override's successor. A
 later override of the step must repeat \code{skip = TRUE}, or the step runs.}
@@ -48,4 +48,9 @@ Overrides are one-shot: after one submission the step reverts to \code{step.swf}
 Multiple writers aggregate with an existing pending override. This function
 can skip work or repeat a step, so \code{skip} and \code{repeat_step} must be used with
 care; a repeated step can form an infinite loop.
+}
+\details{
+When \code{max_array_size} splits a map, an override of that map written after a
+batch is submitted and before its first task starts is replaced by the
+next batch.
 }

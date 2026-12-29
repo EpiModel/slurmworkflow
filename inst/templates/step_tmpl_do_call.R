@@ -13,10 +13,10 @@ rm(step_dir)
 gc()
 message("###################\n")
 
-do.call(
+invisible(do.call(
   what = swf__tmpl_elts[["what"]],
   args = swf__tmpl_elts[["args"]]
-)
+))
 
 # Display the Warnings ---------------------------------------------------------
 message("\n###################\n")

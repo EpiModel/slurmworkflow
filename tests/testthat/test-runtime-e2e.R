@@ -584,7 +584,42 @@ test_that("an R override with spaces and `*` is one argv element, once", {
   expect_identical(readLines(fin), "fin")
 })
 
-# f. load_workflow -------------------------------------------------------------
+# f. renamed workflow directory ---------------------------------------------------
+
+test_that("R steps run after the workflows directory is renamed", {
+  rt <- local_swf_runtime()
+  withr::local_dir(rt$work)
+  script <- file.path(rt$out, "script.R")
+  done <- file.path(rt$out, "done")
+  writeLines(sprintf("cat('rscript\\n', file = '%s')", done), script)
+  append_line <- payload(function(text, done) {
+    cat(text, "\n", file = done, append = TRUE, sep = "")
+    paste0("value-of-", text)
+  })
+  wf <- create_workflow("renamed", list(partition = "test"))
+  wf <- add_workflow_step(wf, step_tmpl_rscript(script), step_name = "script")
+  wf <- add_workflow_step(
+    wf, step_tmpl_do_call(append_line, list(text = "do_call", done = done)),
+    step_name = "call"
+  )
+  wf <- add_workflow_step(
+    wf, step_tmpl_map(append_line, text = "map", MoreArgs = list(done = done)),
+    step_name = "map"
+  )
+  file.rename("workflows", "my workflows")
+  wf$root <- file.path(rt$work, "my workflows", "renamed")
+
+  run <- run_workflow(rt, wf)
+
+  expect_run_ended(run)
+  expect_no_failures(run)
+  expect_identical(readLines(done), c("rscript", "do_call", "map"))
+  # The value returned by the function is not printed.
+  logs <- list.files(run$log_dir, full.names = TRUE)
+  expect_no_match(unlist(lapply(logs, readLines)), "value-of-", fixed = TRUE)
+})
+
+# g. load_workflow -------------------------------------------------------------
 
 test_that("load_workflow rebuilds names, successors and data from the files", {
   tmp <- withr::local_tempdir()

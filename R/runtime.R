@@ -41,7 +41,8 @@ get_workflow_submission <- function() {
 #' successor is known while building the workflow.
 #'
 #' This writes a one-shot `next` message using `swf next`. When `sbatch_opts` is
-#' supplied, it also writes a one-shot override for the selected step.
+#' supplied, it first writes a one-shot override for the selected step: if an
+#' option is refused, the next step does not change.
 #'
 #' @param next_step Name or number of the step to run next.
 #' @param sbatch_opts Optional named list of options for that step's next
@@ -58,10 +59,10 @@ get_workflow_submission <- function() {
 #'
 #' @export
 change_next_workflow_step <- function(next_step, sbatch_opts = NULL) {
-  run_swf(c("next", format_swf_value(next_step)))
   if (!is.null(sbatch_opts)) {
     override_workflow_step(next_step, sbatch_opts = sbatch_opts)
   }
+  run_swf(c("next", format_swf_value(next_step)))
   invisible(next_step)
 }
 
@@ -72,10 +73,14 @@ change_next_workflow_step <- function(next_step, sbatch_opts = NULL) {
 #' can skip work or repeat a step, so `skip` and `repeat_step` must be used with
 #' care; a repeated step can form an infinite loop.
 #'
+#' When `max_array_size` splits a map, an override of that map written after a
+#' batch is submitted and before its first task starts is replaced by the
+#' next batch.
+#'
 #' @param step Name or number of the target step.
 #' @param sbatch_opts Optional named list of sbatch options to set.
-#' @param data Optional named list of flat data keys to set, for example
-#'   `list(map.total = 20)`.
+#' @param data Optional named list of flat data keys to set. Use
+#'   [set_map_size()] to change the size of a map.
 #' @param skip Skip this submission and follow the override's successor. A
 #'   later override of the step must repeat `skip = TRUE`, or the step runs.
 #' @param repeat_step Run this step again immediately after it finishes.
@@ -119,10 +124,10 @@ override_workflow_step <- function(step, sbatch_opts = NULL, data = NULL,
   }
   args <- c(
     args,
-    if (isTRUE(skip)) "--skip",
-    if (isTRUE(repeat_step)) "--repeat",
+    if (skip) "--skip",
+    if (repeat_step) "--repeat",
     if (!is.null(from)) c("--from", format_swf_value(from)),
-    if (isTRUE(reset)) "--reset"
+    if (reset) "--reset"
   )
   run_swf(args)
 }
@@ -248,6 +253,11 @@ run_swf <- function(args) {
       "`", command, " ", paste(args, collapse = " "), "` failed with status ",
       status, ":\n", paste(output, collapse = "\n")
     )
+  }
+  # The notes and warnings of a successful command.
+  notes <- output[startsWith(output, "swf: ")]
+  if (length(notes) > 0L) {
+    message(paste(notes, collapse = "\n"))
   }
   invisible(output)
 }

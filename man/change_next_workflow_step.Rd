@@ -23,7 +23,8 @@ successor is known while building the workflow.
 }
 \details{
 This writes a one-shot \code{next} message using \verb{swf next}. When \code{sbatch_opts} is
-supplied, it also writes a one-shot override for the selected step.
+supplied, it first writes a one-shot override for the selected step: if an
+option is refused, the next step does not change.
 }
 \examples{
 \dontrun{

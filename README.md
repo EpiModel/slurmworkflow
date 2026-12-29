@@ -49,12 +49,13 @@ wf <- add_workflow_step(
 
 wf <- add_workflow_step(
   wf,
-  step_tmpl_map(
-    function(scenario, n_reps) run_scenario(scenario, n_reps),
+  step_tmpl_map_script(
+    "R/simulate.R", # uses the variables `scenario` and `n_reps`
     scenario = 1:1000,
     MoreArgs = list(n_reps = 32),
     max_array_size = 100,
-    array_throttle = 50 # at most 50 tasks at once
+    array_throttle = 50, # at most 50 tasks at once
+    setup_lines = "module load R/4.3.0"
   ),
   sbatch_opts = list(`mem-per-cpu` = "4G", `cpus-per-task` = 8),
   step_name = "simulate"
@@ -122,9 +123,10 @@ The failure is still recorded (`swf status` lists it), and the next step runs.
 
 Custom templates have the signature
 `function(instructions_script, wf_vars, wf_summary, sbatch_opts, ...)`. They
-write the payload into `wf_vars$SWF__CUR_DIR` and return `NULL`, `list()`, or a
-list containing named `sbatch_opts` and `data` lists. A data element named
-`map.total`, for example, is saved as `data.map.total` in `step.swf`.
+must write `instructions_script`, with any other file they need in
+`wf_vars$SWF__CUR_DIR`, and return `NULL`, `list()`, or a list containing named
+`sbatch_opts` and `data` lists. A data element named `map.total`, for example,
+is saved as `data.map.total` in `step.swf`.
 
 ## Run and inspect on the HPC
 
@@ -136,12 +138,15 @@ permissions), run `bash ./workflows/my_analysis/swf start` once: `swf start`
 restores the bit.
 
 ```bash
-# Start at step 1, from the current project directory
+# Start at step 1, from the project root
 ./workflows/my_analysis/swf start
 
-# Start by name or number, optionally choosing the submission working directory
+# Start at another step, by name or number
 ./workflows/my_analysis/swf start -s simulate
-./workflows/my_analysis/swf start -s 1 -d ~/projects/my_project
+
+# -d gives the project root, to start without cd to it first
+# (default: the current directory)
+~/projects/my_project/workflows/my_analysis/swf start -d ~/projects/my_project
 
 # Inspect definitions, runs, current status, and logs
 ./workflows/my_analysis/swf steps
@@ -153,7 +158,8 @@ tail -f "$(./workflows/my_analysis/swf log)"
 less "$(./workflows/my_analysis/swf log -s simulate -e 5)"
 ./workflows/my_analysis/swf log -s simulate -O    # open them in $PAGER (or less)
 
-# Stop the current run (controllers are cancelled before step jobs)
+# Stop the current run (controllers are cancelled before step jobs); run it
+# again if it could not cancel every job: swf start refuses until then
 ./workflows/my_analysis/swf stop
 ```
 
@@ -189,8 +195,8 @@ notifications. See [the step payload contract](https://epimodel.github.io/slurmw
 
 Functions given to `step_tmpl_do_call()` and `step_tmpl_map()` are serialized:
 pass every object they need through `args` or `MoreArgs`. A function defined in
-the global environment that uses global objects triggers a warning at build
-time.
+the global environment that uses global objects or functions triggers a warning
+at build time.
 
 ## Dynamic workflows
 
@@ -221,7 +227,7 @@ loops or skip required work. They should be deliberate, guarded transitions, not
 a substitute for checking that the workflow is making progress. Prefer a static
 `next_step` when the successor is known at build time. The last `next` written
 before the controller runs wins; replacing a pending one is logged in the run
-history. A stopped run refuses new messages.
+history. A stopped or ended run refuses new messages.
 
 ### Override a submission
 
@@ -244,7 +250,6 @@ The R wrapper exposes all of these arguments:
 slurmworkflow::override_workflow_step(
   "simulate",
   sbatch_opts = list(time = "04:00:00"),
-  data = list(map.total = 20),
   unset_opts = "mem-per-cpu",
   on_failure = "continue"
 )

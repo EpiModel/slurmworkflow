@@ -69,9 +69,39 @@ test_that("change_next_workflow_step calls next and optional override", {
   expect_identical(result$value, "fit")
   expect_false(result$visible)
   expect_identical(readLines(log), c(
-    "CALL", "next", "fit",
-    "CALL", "override", "fit", "--opt", "time=120"
+    "CALL", "override", "fit", "--opt", "time=120",
+    "CALL", "next", "fit"
   ))
+  # A refused option leaves the next step unchanged.
+  expect_error(change_next_workflow_step("fit", list(output = "x")), "managed")
+  withr::local_envvar(c(SWF_TEST_FAIL = "1"))
+  expect_error(change_next_workflow_step("fit", list(time = 1)), "swf override")
+})
+
+test_that("override flags must be TRUE or FALSE", {
+  log <- local_swf_stub()
+  for (flag in c("skip", "repeat_step", "reset")) {
+    for (value in list(NA, "yes")) {
+      args <- stats::setNames(list("fit", value), c("step", flag))
+      expect_error(do.call(override_workflow_step, args))
+    }
+  }
+  expect_false(file.exists(log))
+})
+
+test_that("notes of a successful swf command are relayed", {
+  skip_if_no_posix_perms()
+  command <- withr::local_tempfile()
+  writeLines(c(
+    "#!/bin/sh", "echo /path/to/next.swf",
+    "echo 'swf: warning: replacing the pending next step a with b' >&2"
+  ), command)
+  Sys.chmod(command, mode = "0755")
+  withr::local_envvar(c(SWF_CMD = command))
+  notes <- testthat::capture_messages(change_next_workflow_step("b"))
+  expect_identical(
+    notes, "swf: warning: replacing the pending next step a with b\n"
+  )
 })
 
 test_that("set_map_size preserves throttling and validates its ceiling", {
