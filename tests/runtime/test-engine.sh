@@ -1712,6 +1712,17 @@ function test_stop_again {
 }
 
 # The run is stopped or replaced while the controller submits its jobs.
+function test_controller_invalid_workflow {
+  case_init controller-invalid-workflow
+  new_workflow wf
+  write_step 1 one
+  start_workflow
+  printf 'damaged\n' >> "$WF/swf.d/workflow.swf"
+  run_scheduler
+  assert_grep 'event=error by=1000 reason=invalid_workflow' "$WF/swf.d/run/$RUN_ID/history"
+  assert_no_file "$FAKE_SLURM_DIR/jobs/1001/state"
+}
+
 function test_controller_cancels_inactive_run {
   local change edit id
   for change in stopped replaced; do
@@ -1858,6 +1869,7 @@ run_test 'start lock refuses a concurrent start' test_start_lock
 run_test 'CRLF fix leaves user files alone' test_crlf_scope
 run_test 'swf stop reports scancel failures' test_stop_reports_scancel_failure
 run_test 'swf stop again cancels what a failed stop left; start waits for it' test_stop_again
+run_test 'a damaged workflow.swf stops the run before a job is queued' test_controller_invalid_workflow
 run_test 'controller cancels its jobs when the run was stopped or replaced' test_controller_cancels_inactive_run
 run_test 'purged job ids count as not queued' test_squeue_purged_ids
 run_test 'first controller waits for swf start to write current.swf' test_first_controller_waits_for_start

@@ -347,6 +347,8 @@ for KEY in "${SWF_KEYS[@]}"; do
     STEP_ARGS+=("--${KEY#opt.}=${SWF_VALUES[$KEY]}")
   fi
 done
+# Read before submitting: a step must not be queued without a controller.
+swf_controller_args "$SWF_ROOT" || controller_error invalid_workflow
 
 STEP_COMMAND=(sbatch --parsable "--job-name=${SWF_NAME}_${TARGET_ID}" \
   "--output=$SWF_LOG_DIR/${TARGET_ID}_%A_%a.out")
@@ -360,7 +362,6 @@ fi
 JOB_ID="$SBATCH_ID"
 printf 'Submitted %s as job %s from %s.\n' "$TARGET_ID" "$JOB_ID" "$TARGET_FILE"
 
-swf_controller_args "$SWF_ROOT" || controller_error invalid_workflow "job=$JOB_ID"
 CTRL_COMMAND=(sbatch --parsable "--dependency=afterany:$JOB_ID" \
   "--job-name=${SWF_NAME}_ctrl" "--output=$SWF_LOG_DIR/controller.out")
 CTRL_COMMAND+=(${CTRL_ARGS[@]+"${CTRL_ARGS[@]}"})
