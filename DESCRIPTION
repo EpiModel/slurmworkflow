@@ -18,7 +18,6 @@ Depends:
 Suggests:
     codetools,
     knitr,
-    rlang,
     rmarkdown,
     spelling,
     testthat (>= 3.0.0),

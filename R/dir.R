@@ -36,7 +36,7 @@ copy_workflow_template <- function(wf_root) {
   create_build_dir(file.path(wf_root, "swf.d", "steps"))
 }
 
-#' Copy an R script to `<step_dir>/script.R` and return the new path.
+#' Copy an R script to `<step_dir>/script.R`.
 #' @keywords internal
 #' @noRd
 copy_step_script <- function(r_script, step_dir) {
@@ -44,5 +44,4 @@ copy_step_script <- function(r_script, step_dir) {
   if (!file.copy(r_script, dest, overwrite = TRUE)) {
     stop("Failed to copy \"", r_script, "\" to \"", dest, "\".")
   }
-  dest
 }

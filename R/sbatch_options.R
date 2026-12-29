@@ -30,9 +30,6 @@ validate_sbatch_opts <- function(sbatch_opts) {
       (is.null(names(sbatch_opts)) || any(!nzchar(names(sbatch_opts))))) {
     stop("Every SBATCH option must have a name.")
   }
-  if (anyDuplicated(names(sbatch_opts))) {
-    stop("SBATCH options must have unique names.")
-  }
   check_valid_sbatch_opts(sbatch_opts)
   check_reserved_sbatch_opts(sbatch_opts)
   check_exclusive_sbatch_opts(sbatch_opts)
