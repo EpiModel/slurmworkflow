@@ -1,50 +1,48 @@
-# Helper functions to create the files and directory for the workflows
+# Helpers to create files and directories for workflows.
 
 #' @keywords internal
 #' @noRd
-get_templates_dir <- function() fs::path_package("slurmworkflow", "templates")
+get_templates_dir <- function() system.file("templates", package = "slurmworkflow", mustWork = TRUE)
 
 #' @keywords internal
 #' @noRd
-create_wf_dir <- function(wf_summary) {
-  wf_root <- wf_summary[["root"]]
-  if (fs::dir_exists(wf_root)) {
-    stop("The directory \"", wf_root, "\" already exists.")
+create_build_dir <- function(path, recursive = FALSE) {
+  if (!dir.create(path, recursive = recursive, showWarnings = FALSE)) {
+    if (file.exists(path)) {
+      stop("The path \"", path, "\" already exists.")
+    }
+    stop("Could not create directory \"", path, "\".")
   }
-  wf_tmpl_dir <- fs::path(get_templates_dir(), "workflow")
-  fs::dir_copy(wf_tmpl_dir, wf_root)
-  start_workflow_path <- fs::path(wf_root, "start_workflow.sh")
-  fs::file_chmod(start_workflow_path, "+x")
-  create_ctrl_script(wf_summary)
-  write_summary(wf_summary)
-  invisible(wf_summary)
+  # A user template can change the working directory before it fails.
+  normalizePath(path, mustWork = TRUE)
 }
 
 #' @keywords internal
 #' @noRd
-create_step_dir <- function(wf_summary, step_tmpl_fun) {
-  wf_vars <- make_wf_vars(wf_summary)
-  last_step_summary <- get_last_step_summary(wf_summary)
-  step_tmpl_dir <- fs::path(get_templates_dir(), "step_dir")
-  fs::dir_copy(step_tmpl_dir, wf_vars[["SWF__CUR_DIR"]])
-
-  tmpl_sbatch_opts <- step_tmpl_fun(
-    instructions_script = wf_vars[["SWF__INSTRUCTIONS_SCRIPT"]],
-    wf_summary = wf_summary,
-    wf_vars = wf_vars,
-    sbatch_opts = last_step_summary[["sbatch_opts"]]
+copy_workflow_template <- function(wf_root) {
+  wf_tmpl_dir <- file.path(get_templates_dir(), "workflow")
+  tmpl_files <- list.files(
+    wf_tmpl_dir, all.files = TRUE, full.names = TRUE, no.. = TRUE
   )
-
-  if (is.list(tmpl_sbatch_opts) && length(tmpl_sbatch_opts) > 0) {
-    last_step_summary[["sbatch_opts"]] <- update_sbatch_opts(
-      last_step_summary[["sbatch_opts"]],
-      tmpl_sbatch_opts
-    )
-    wf_summary <- mutate_last_step_summary(wf_summary, last_step_summary)
+  copied <- file.copy(tmpl_files, wf_root, recursive = TRUE)
+  required <- c("swf", file.path("swf.d", c("lib.sh", "controller.sh", "job.sh")))
+  if (!all(copied) || !all(file.exists(file.path(wf_root, required)))) {
+    stop("Failed to copy the workflow template to \"", wf_root, "\".")
   }
-
-  create_job_script(wf_summary)
-  write_summary(wf_summary)
-  invisible(wf_summary)
+  if (.Platform$OS.type != "windows" &&
+      !Sys.chmod(file.path(wf_root, "swf"), mode = "0755")) {
+    stop("Could not make swf executable in ", wf_root, ".")
+  }
+  create_build_dir(file.path(wf_root, "swf.d", "steps"))
 }
 
+#' Copy an R script to `<step_dir>/script.R` and return the new path.
+#' @keywords internal
+#' @noRd
+copy_step_script <- function(r_script, step_dir) {
+  dest <- file.path(step_dir, "script.R")
+  if (!file.copy(r_script, dest, overwrite = TRUE)) {
+    stop("Failed to copy \"", r_script, "\" to \"", dest, "\".")
+  }
+  dest
+}
