@@ -14,10 +14,9 @@ fi
 set -e
 
 SWF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && realpath .)"
-export SWF__DIR="$SWF_ROOT/swf.d"
 source "$SWF_ROOT/swf.d/lib.sh"
 
-# The start lock of `swf start` (B10), removed on exit with the run lock.
+# The start lock of `swf start`, removed on exit with the run lock.
 SWF_START_LOCK=''
 function swf_exit {
   swf_unlock
@@ -115,31 +114,25 @@ EOF
 }
 
 function current_run {
-  local run_id="${SWF_RUN_ID:-}"
-  if [[ -z "$run_id" ]]; then
-    if [[ ! -f "$SWF_ROOT/swf.d/run/current.swf" ]]; then
-      swf_error 'no current run'
-      return 1
-    fi
-    swf_read "$SWF_ROOT/swf.d/run/current.swf" || return 1
-    run_id="${SWF_VALUES[id]:-}"
+  local current="$SWF_ROOT/swf.d/run/current.swf" run_id
+  SWF_VALUES=()
+  if [[ -f "$current" ]]; then
+    swf_read "$current" || return 1
+  elif [[ -z "${SWF_RUN_ID:-}" ]]; then
+    swf_error 'no current run'
+    return 1
   fi
+  run_id="${SWF_RUN_ID:-${SWF_VALUES[id]:-}}"
   if [[ -z "$run_id" || ! -d "$SWF_ROOT/swf.d/run/$run_id" ]]; then
     swf_error "run not found: ${run_id:-<empty>}"
     return 1
   fi
   # Messages to a stopped (or replaced) run would never be read.
-  local current_id='' stopped=0
-  if [[ -f "$SWF_ROOT/swf.d/run/current.swf" ]]; then
-    swf_read "$SWF_ROOT/swf.d/run/current.swf" || return 1
-    current_id="${SWF_VALUES[id]:-}"
-    [[ ! ${SWF_VALUES[stopped]+present} ]] || stopped=1
-  fi
-  if [[ "$current_id" != "$run_id" ]]; then
+  if [[ "${SWF_VALUES[id]:-}" != "$run_id" ]]; then
     swf_error "run $run_id is stopped (it is not the current run)"
     return 1
   fi
-  if (( stopped )); then
+  if [[ ${SWF_VALUES[stopped]+present} ]]; then
     swf_error "run $run_id is stopped"
     return 1
   fi
@@ -206,49 +199,15 @@ function describe_queue {
   [[ -n "$QUEUE_STATE" ]] || QUEUE_STATE='not in queue'
 }
 
+# Set HISTORY_CONTROLLERS and HISTORY_JOBS to the job ids of a run.
 function collect_history_jobs {
-  local history="$1"
-  local line field id
-  HISTORY_CONTROLLERS=()
-  HISTORY_JOBS=()
-  HISTORY_ALL=()
-  local -A seen=()
-  if [[ -f "$history" ]]; then
-    while IFS= read -r line || [[ -n "$line" ]]; do
-      for field in $line; do
-        case "$field" in
-          ctrl=*)
-            id="${field#ctrl=}"
-            [[ "$id" =~ ^[0-9]+$ ]] || continue
-            if [[ ! ${seen[ctrl:$id]+present} ]]; then
-              HISTORY_CONTROLLERS+=("$id")
-              HISTORY_ALL+=("$id")
-              seen[ctrl:$id]=1
-            fi
-            ;;
-          job=*)
-            id="${field#job=}"
-            [[ "$id" =~ ^[0-9]+$ ]] || continue
-            if [[ ! ${seen[job:$id]+present} ]]; then
-              HISTORY_JOBS+=("$id")
-              HISTORY_ALL+=("$id")
-              seen[job:$id]=1
-            fi
-            ;;
-          *) continue ;;
-        esac
-      done
-    done < "$history"
-  fi
+  mapfile -t HISTORY_CONTROLLERS < <(grep -oE ' ctrl=[0-9]+' "$1" 2>/dev/null | cut -d= -f2)
+  mapfile -t HISTORY_JOBS < <(grep -oE ' job=[0-9]+' "$1" 2>/dev/null | cut -d= -f2)
 }
 
 function join_job_ids {
-  local joined=''
-  local id
-  for id in "$@"; do
-    if [[ -z "$joined" ]]; then joined="$id"; else joined="$joined,$id"; fi
-  done
-  JOINED_JOB_IDS="$joined"
+  local IFS=,
+  printf '%s' "$*"
 }
 
 function run_is_live {
@@ -269,11 +228,12 @@ function run_is_live {
     return 1
   fi
   collect_history_jobs "$history"
-  (( ${#HISTORY_ALL[@]} > 0 )) || return 1
-  join_job_ids ${HISTORY_ALL[@]+"${HISTORY_ALL[@]}"}
+  local ids
+  ids="$(join_job_ids "${HISTORY_CONTROLLERS[@]}" "${HISTORY_JOBS[@]}")"
+  [[ -n "$ids" ]] || return 1
   # An unknown queue state counts as live: starting a second chain next to a
   # live one would leave jobs that swf stop cannot cancel.
-  if ! run_squeue -h -j "$JOINED_JOB_IDS" -o %T; then
+  if ! run_squeue -h -j "$ids" -o %T; then
     swf_error "cannot query the queue for run $run_id: $SQUEUE_ERR"
     swf_error 'assuming the run is live; check with squeue, then use swf stop before starting again'
     return 0
@@ -338,14 +298,7 @@ function cmd_start {
     return 1
   fi
 
-  swf_read "$SWF_ROOT/swf.d/workflow.swf" || return 1
-  CTRL_ARGS=()
-  local key
-  for key in "${SWF_KEYS[@]}"; do
-    if [[ "$key" == ctrl.opt.* ]]; then
-      CTRL_ARGS+=("--${key#ctrl.opt.}=${SWF_VALUES[$key]}")
-    fi
-  done
+  swf_controller_args "$SWF_ROOT" || return 1
 
   mkdir -p "$run_dir/msg/override" "$run_dir/used" "$run_dir/failed" \
     "$run_dir/success" "$run_dir/missing" "$log_dir"
@@ -387,11 +340,8 @@ function cmd_start {
 }
 
 function cmd_stop {
-  if (( $# > 0 )); then
-    case "$1" in -h|--help) command_usage stop; return 0 ;; esac
-    swf_error 'stop takes no arguments'
-    return 2
-  fi
+  case "${1:-}" in -h|--help) command_usage stop; return 0 ;; esac
+  (( $# == 0 )) || { swf_error 'stop takes no arguments'; return 2; }
   local current="$SWF_ROOT/swf.d/run/current.swf"
   if [[ ! -f "$current" ]]; then
     swf_error 'no current run'
@@ -403,34 +353,28 @@ function cmd_stop {
     swf_error 'current run is invalid'
     return 1
   fi
-  local run_dir id cancelled
-  run_dir="$SWF_ROOT/swf.d/run/$run_id"
+  local run_dir="$SWF_ROOT/swf.d/run/$run_id"
   if [[ ! ${SWF_VALUES[stopped]+present} ]]; then
-    swf_atomic_write_current "$current" "$(swf_now)" || return 1
+    local tmp="$SWF_ROOT/swf.d/run/.current.swf.tmp.$$"
+    { cat "$current" && printf 'stopped=%s\n' "$(swf_now)"; } > "$tmp" || return 1
+    mv "$tmp" "$current" || return 1
   fi
 
   collect_history_jobs "$run_dir/history"
-  cancelled=''
-  local err failed_ids=''
-  # scancel exits 0 (with a warning) for jobs that already finished; a
-  # non-zero exit means some jobs may still be queued or running.
-  if (( ${#HISTORY_CONTROLLERS[@]} > 0 )); then
-    if ! err="$(scancel "${HISTORY_CONTROLLERS[@]}" 2>&1 >/dev/null)"; then
-      join_job_ids "${HISTORY_CONTROLLERS[@]}"
-      failed_ids="$JOINED_JOB_IDS"
-      swf_error "scancel failed for controllers $JOINED_JOB_IDS: ${err:-no message}"
-    fi
+  local cancelled controllers jobs err failed_ids=''
+  controllers="$(join_job_ids "${HISTORY_CONTROLLERS[@]}")"
+  jobs="$(join_job_ids "${HISTORY_JOBS[@]}")"
+  cancelled="$(join_job_ids "${HISTORY_CONTROLLERS[@]}" "${HISTORY_JOBS[@]}")"
+  # Controllers first, so that none submits a new step. scancel exits 0 for
+  # finished jobs; a non-zero exit means some jobs may still be in the queue.
+  if [[ -n "$controllers" ]] && ! err="$(scancel "${HISTORY_CONTROLLERS[@]}" 2>&1 >/dev/null)"; then
+    failed_ids="$controllers"
+    swf_error "scancel failed for controllers $controllers: ${err:-no message}"
   fi
-  if (( ${#HISTORY_JOBS[@]} > 0 )); then
-    if ! err="$(scancel "${HISTORY_JOBS[@]}" 2>&1 >/dev/null)"; then
-      join_job_ids "${HISTORY_JOBS[@]}"
-      failed_ids="${failed_ids:+$failed_ids,}$JOINED_JOB_IDS"
-      swf_error "scancel failed for jobs $JOINED_JOB_IDS: ${err:-no message}"
-    fi
+  if [[ -n "$jobs" ]] && ! err="$(scancel "${HISTORY_JOBS[@]}" 2>&1 >/dev/null)"; then
+    failed_ids="${failed_ids:+$failed_ids,}$jobs"
+    swf_error "scancel failed for jobs $jobs: ${err:-no message}"
   fi
-  for id in ${HISTORY_CONTROLLERS[@]+"${HISTORY_CONTROLLERS[@]}"} ${HISTORY_JOBS[@]+"${HISTORY_JOBS[@]}"}; do
-    if [[ -z "$cancelled" ]]; then cancelled="$id"; else cancelled="$cancelled,$id"; fi
-  done
   if [[ -n "$failed_ids" ]]; then
     swf_history "$run_dir" stop "cancelled=$cancelled" "cancel_failed=$failed_ids"
     swf_error "run $run_id is marked stopped, but some of $failed_ids may still run; run swf stop again"
@@ -440,11 +384,8 @@ function cmd_stop {
 }
 
 function cmd_status {
-  if (( $# > 0 )); then
-    case "$1" in -h|--help) command_usage status; return 0 ;; esac
-    swf_error 'status takes no arguments'
-    return 2
-  fi
+  case "${1:-}" in -h|--help) command_usage status; return 0 ;; esac
+  (( $# == 0 )) || { swf_error 'status takes no arguments'; return 2; }
   local current="$SWF_ROOT/swf.d/run/current.swf"
   if [[ ! -f "$current" ]]; then
     swf_error 'no current run'
@@ -519,18 +460,10 @@ function cmd_status {
 # When the run's last event (swf stop aside) is an error, print it:
 #   Workflow stopped on error: step_failed:3_work (failed=2)
 function print_error_line {
-  local history="$1" line field event='' last=''
+  local history="$1" last field reason='' extra=''
   [[ -f "$history" ]] || return 0
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    event=''
-    for field in $line; do
-      case "$field" in event=*) event="${field#event=}" ;; esac
-    done
-    [[ -z "$event" || "$event" == stop ]] && continue
-    last="$line"
-  done < "$history"
-  [[ "$last" == *' event=error '* || "$last" == *' event=error' ]] || return 0
-  local reason='' extra=''
+  last="$(grep -v ' event=stop ' "$history" | tail -n 1)"
+  [[ "$last" == *' event=error '* ]] || return 0
   for field in $last; do
     case "$field" in
       time=*|event=*|by=*) ;;
@@ -555,7 +488,7 @@ function classify_step_entry {
     ENTRY_PROBLEM='not a directory'
     return 1
   fi
-  if [[ ! "$base" =~ ^([1-9][0-9]*)_([A-Za-z][A-Za-z0-9_-]*)$ ]]; then
+  if [[ ! "$base" =~ $SWF_STEP_REGEX ]]; then
     ENTRY_PROBLEM='name is not <N>_<name> (N from 1, unpadded; name [A-Za-z][A-Za-z0-9_-]*)'
     return 1
   fi
@@ -593,7 +526,7 @@ function cmd_steps {
   done
 }
 
-# Validate the workflow layout and files (A11/A12). Fills CHECK_PROBLEMS and
+# Validate the workflow layout and files. Fills CHECK_PROBLEMS and
 # CHECK_STEPS; returns 1 on any problem.
 CHECK_PROBLEMS=()
 CHECK_STEPS=0
@@ -910,19 +843,11 @@ function swf_merge_set_opt {
     swf_error "invalid option name: $option"
     return 1
   fi
-  if ! swf_word_in_list "$option" "${RULE_VALUES[valid]:-}"; then
-    swf_error "invalid sbatch option: $option"
-    return 1
-  fi
-  if swf_word_in_list "$option" "${RULE_VALUES[reserved]:-}"; then
-    swf_error "reserved sbatch option: $option"
-    return 1
-  fi
   if [[ -z "$value" ]]; then
     swf_error "empty value for sbatch option: $option (use --unset-opt to remove it)"
     return 1
   fi
-  for key in "${RULE_KEYS[@]}"; do
+  for key in "${!RULE_VALUES[@]}"; do
     [[ "$key" == exclusive.* ]] || continue
     if swf_word_in_list "$option" "${RULE_VALUES[$key]}"; then
       for member in ${RULE_VALUES[$key]}; do
@@ -966,7 +891,7 @@ function cmd_next {
   refuse_ended_run || return 1
   local path="$CMD_RUN_DIR/msg/next.swf"
   local tmp="$CMD_RUN_DIR/msg/.next.swf.tmp.$$"
-  # Last writer wins, but a replacement is recorded (B9).
+  # Last writer wins, but a replacement is recorded.
   if [[ -f "$path" ]] && swf_read "$path" 2>/dev/null && [[ ${SWF_VALUES[next]+present} ]]; then
     local old="${SWF_VALUES[next]}"
     if [[ "$old" != "$step" ]]; then
@@ -1002,7 +927,7 @@ function cmd_override {
         (( $# >= 2 )) || { swf_error "$key requires k=v"; return 2; }
         change="$2"
         [[ "$change" == *=* ]] || { swf_error "$key requires k=v"; return 2; }
-        if swf_value_has_newline "$change"; then swf_error 'newlines are not allowed in values'; return 1; fi
+        [[ "$change" != *[$'\n\r']* ]] || { swf_error 'newlines are not allowed in values'; return 1; }
         if [[ "$key" == --opt ]]; then option_changes+=("$change"); else data_changes+=("$change"); fi
         shift 2
         ;;
@@ -1039,7 +964,7 @@ function cmd_override {
   fi
   swf_merge_load "$base" || return 1
 
-  # A5: a pending map continuation (repeat=1) keeps its slice.
+  # A pending map continuation (repeat=1) keeps its slice.
   local keep_slice=0
   local -a slice_keys=()
   local -A slice_values=()
@@ -1094,10 +1019,9 @@ function cmd_override {
   swf_merge_put origin.step "${SWF_CUR_NAME:-}"
   swf_merge_put origin.job "$(swf_origin_job)"
 
-  local output="$CMD_RUN_DIR/msg/override/$target_name.swf"
-  swf_merge_write "$output" || return 1
+  swf_merge_write "$pending" || return 1
   swf_unlock
-  printf '%s\n' "$output"
+  printf '%s\n' "$pending"
 }
 
 if (( $# == 0 )); then usage; exit 2; fi

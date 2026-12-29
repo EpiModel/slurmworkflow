@@ -39,9 +39,7 @@ SWF_RUN_DIR="$SWF_ROOT/swf.d/run/$SWF_RUN_ID"
 SWF_CURRENT="$SWF_ROOT/swf.d/run/current.swf"
 SWF_NAME="$(basename "$SWF_ROOT")"
 SWF_LOG_DIR="$SWF_ROOT/log/$SWF_RUN_ID"
-SWF_SOURCE_PATH=''
 
-export SWF__DIR="$SWF_ROOT/swf.d"
 source "$SWF_ROOT/swf.d/lib.sh"
 trap swf_unlock EXIT
 
@@ -140,40 +138,37 @@ function submit {
   fi
 }
 
+# Set TARGET_ID to the step named by the "next" key last read; empty means end.
+function follow_next {
+  TARGET_ID=''
+  [[ -n "${SWF_VALUES[next]}" ]] || return 0
+  swf_resolve_step "$SWF_ROOT" "${SWF_VALUES[next]}" || not_found "${SWF_VALUES[next]}"
+  TARGET_ID="$STEP_ID"
+}
+
+# Set TARGET_ID to the successor of step number $1, submitted from file $2: its
+# "next" key, else the following step in build order.
 function select_following_step {
-  # Uses FILE_NUMBER, FILE_NAME and FILE_PATH. Sets TARGET_ID to a step id,
-  # or to an empty string for end-of-workflow.
-  local next_present=0
-  local next_name=''
-  local next_number
-
-  swf_read "$FILE_PATH" || controller_error invalid_submission
+  swf_read "$2" || controller_error invalid_submission
   if [[ ${SWF_VALUES[next]+present} ]]; then
-    next_present=1
-    next_name="${SWF_VALUES[next]}"
-  fi
-
-  if (( next_present )); then
-    if [[ -z "$next_name" ]]; then
-      TARGET_ID=''
-      return 0
-    fi
-    if ! swf_resolve_step "$SWF_ROOT" "$next_name"; then
-      not_found "$next_name"
-    fi
-    TARGET_ID="$STEP_ID"
-    return 0
-  fi
-
-  next_number=$((10#$FILE_NUMBER + 1))
-  if swf_resolve_step "$SWF_ROOT" "$next_number" number; then
+    follow_next
+  elif swf_resolve_step "$SWF_ROOT" "$(($1 + 1))" number; then
     TARGET_ID="$STEP_ID"
   else
     TARGET_ID=''
   fi
 }
 
-# Validate the engine keys of the file last read (A8).
+# Move a message to used/, so that it is read once. Sets CLAIMED to its path.
+function claim_message {
+  local used="used/${SWF_CTRL_ID}_$2"
+  CLAIMED="$SWF_RUN_DIR/$used"
+  mv "$1" "$CLAIMED"
+  swf_history "$SWF_RUN_DIR" claim "file=$used" "by=$SWF_CTRL_ID"
+  printf 'Claimed %s.\n' "$used"
+}
+
+# Validate the engine keys of the file last read.
 function validate_submission {
   local path="$1" problem
   if ! swf_validate_keys; then
@@ -224,18 +219,16 @@ if ! swf_load_rules "$SWF_ROOT"; then
 fi
 
 TARGET_ID=''
-HAVE_TARGET_FILE=0
 TARGET_FILE=''
 
 if [[ "$SWF_MODE" == first ]]; then
   TARGET_ID="$SWF_FINISHED_ID"
-elif [[ "$SWF_MODE" == after ]]; then
+else
   if ! swf_resolve_step "$SWF_ROOT" "$SWF_FINISHED_ID" id; then
     not_found "$SWF_FINISHED_ID"
   fi
   FINISHED_NAME="$STEP_NAME"
   FINISHED_NUMBER="$STEP_N"
-  FILE_PATH="$SWF_FINISHED_FILE"
 
   # A failed step stops the run unless its submission says on_failure=continue.
   # Check before claiming anything: pending messages stay pending.
@@ -267,54 +260,33 @@ elif [[ "$SWF_MODE" == after ]]; then
 
   controller_lock
 
-  # A continuation for S wins over a pending next message. Claim it here so
-  # that it cannot also be consumed by another controller.
+  # A continuation of the step wins over a pending next message. Claim it here
+  # so that no other controller can use it.
   REPEAT_FILE="$SWF_RUN_DIR/msg/override/$FINISHED_NAME.swf"
   if [[ -f "$REPEAT_FILE" ]]; then
     swf_read "$REPEAT_FILE" || controller_error invalid_override
     if [[ "${SWF_VALUES[repeat]:-}" == 1 ]]; then
-      TARGET_FILE="$SWF_RUN_DIR/used/${SWF_CTRL_ID}_override_${FINISHED_NAME}.swf"
-      mv "$REPEAT_FILE" "$TARGET_FILE"
-      swf_history "$SWF_RUN_DIR" claim \
-        "file=used/${SWF_CTRL_ID}_override_${FINISHED_NAME}.swf" "by=$SWF_CTRL_ID"
-      printf 'Claimed repeat override for %s as %s.\n' "$FINISHED_NAME" "$TARGET_FILE"
-      TARGET_ID="${FINISHED_NUMBER}_${FINISHED_NAME}"
-      HAVE_TARGET_FILE=1
+      claim_message "$REPEAT_FILE" "override_$FINISHED_NAME.swf"
+      TARGET_ID="$SWF_FINISHED_ID"
+      TARGET_FILE="$CLAIMED"
     fi
   fi
 
-  if (( ! HAVE_TARGET_FILE )); then
+  if [[ -z "$TARGET_FILE" ]]; then
     NEXT_FILE="$SWF_RUN_DIR/msg/next.swf"
     if [[ -f "$NEXT_FILE" ]]; then
-      USED_NEXT="$SWF_RUN_DIR/used/${SWF_CTRL_ID}_next.swf"
-      mv "$NEXT_FILE" "$USED_NEXT"
-      swf_history "$SWF_RUN_DIR" claim \
-        "file=used/${SWF_CTRL_ID}_next.swf" "by=$SWF_CTRL_ID"
-      printf 'Claimed next message as %s.\n' "$USED_NEXT"
-      swf_read "$USED_NEXT" || controller_error invalid_next
-      if [[ ! ${SWF_VALUES[next]+present} ]]; then
-        controller_error invalid_next
-      fi
-      NEXT_NAME="${SWF_VALUES[next]}"
-      if [[ -z "$NEXT_NAME" ]]; then
-        TARGET_ID=''
-      else
-        if ! swf_resolve_step "$SWF_ROOT" "$NEXT_NAME"; then
-          not_found "$NEXT_NAME"
-        fi
-        TARGET_ID="$STEP_ID"
-      fi
+      claim_message "$NEXT_FILE" next.swf
+      swf_read "$CLAIMED" || controller_error invalid_next
+      [[ ${SWF_VALUES[next]+present} ]] || controller_error invalid_next
+      follow_next
     else
-      FILE_NUMBER="$FINISHED_NUMBER"
-      FILE_NAME="$FINISHED_NAME"
-      select_following_step
+      select_following_step "$FINISHED_NUMBER" "$SWF_FINISHED_FILE"
     fi
   fi
-else
-  controller_error invalid_mode
 fi
 
-MAX_SKIPS=$(( $(swf_step_count "$SWF_ROOT") + 1 ))
+STEP_DIRS=("$SWF_ROOT"/swf.d/steps/*/)
+MAX_SKIPS=$(( ${#STEP_DIRS[@]} + 1 ))
 SKIP_COUNT=0
 
 # Resolve the target, consume its one-shot override, and follow skip messages.
@@ -330,23 +302,16 @@ while :; do
   if ! swf_resolve_step "$SWF_ROOT" "$TARGET_ID" id; then
     not_found "$TARGET_ID"
   fi
-  TARGET_ID="$STEP_ID"
   TARGET_NUMBER="$STEP_N"
-  TARGET_NAME="$STEP_NAME"
 
-  if (( HAVE_TARGET_FILE )); then
-    :
-  else
+  if [[ -z "$TARGET_FILE" ]]; then
     if [[ "$SWF_LOCK_HELD" != 1 ]]; then
       controller_lock
     fi
-    OVERRIDE_FILE="$SWF_RUN_DIR/msg/override/$TARGET_NAME.swf"
+    OVERRIDE_FILE="$SWF_RUN_DIR/msg/override/$STEP_NAME.swf"
     if [[ -f "$OVERRIDE_FILE" ]]; then
-      TARGET_FILE="$SWF_RUN_DIR/used/${SWF_CTRL_ID}_override_${TARGET_NAME}.swf"
-      mv "$OVERRIDE_FILE" "$TARGET_FILE"
-      swf_history "$SWF_RUN_DIR" claim \
-        "file=used/${SWF_CTRL_ID}_override_${TARGET_NAME}.swf" "by=$SWF_CTRL_ID"
-      printf 'Claimed override for %s as %s.\n' "$TARGET_NAME" "$TARGET_FILE"
+      claim_message "$OVERRIDE_FILE" "override_$STEP_NAME.swf"
+      TARGET_FILE="$CLAIMED"
     else
       TARGET_FILE="$STEP_DIR/step.swf"
     fi
@@ -361,12 +326,8 @@ while :; do
     fi
     swf_history "$SWF_RUN_DIR" skip "step=$TARGET_ID" "by=$SWF_CTRL_ID"
     printf 'Skipping %s.\n' "$TARGET_ID"
-    FILE_NUMBER="$TARGET_NUMBER"
-    FILE_NAME="$TARGET_NAME"
-    FILE_PATH="$TARGET_FILE"
-    HAVE_TARGET_FILE=0
+    select_following_step "$TARGET_NUMBER" "$TARGET_FILE"
     TARGET_FILE=''
-    select_following_step
     continue
   fi
   break
@@ -378,14 +339,16 @@ swf_unlock
 # them if they conflict with the step's options.
 unset ${!SLURM_MEM_PER_@} ${!SLURM_CPUS_PER_@}
 
-# Build argument vectors directly from parsed keys. Values are never split.
-swf_read "$TARGET_FILE" || controller_error invalid_submission
+# Build argument vectors directly from the keys of TARGET_FILE, read above.
+# Values are never split.
 STEP_ARGS=()
 for KEY in "${SWF_KEYS[@]}"; do
   if [[ "$KEY" == opt.* ]]; then
     STEP_ARGS+=("--${KEY#opt.}=${SWF_VALUES[$KEY]}")
   fi
 done
+# Read before submitting: a step must not be queued without a controller.
+swf_controller_args "$SWF_ROOT" || controller_error invalid_workflow
 
 STEP_COMMAND=(sbatch --parsable "--job-name=${SWF_NAME}_${TARGET_ID}" \
   "--output=$SWF_LOG_DIR/${TARGET_ID}_%A_%a.out")
@@ -398,14 +361,6 @@ if ! submit "${STEP_COMMAND[@]}"; then
 fi
 JOB_ID="$SBATCH_ID"
 printf 'Submitted %s as job %s from %s.\n' "$TARGET_ID" "$JOB_ID" "$TARGET_FILE"
-
-swf_read "$SWF_ROOT/swf.d/workflow.swf" || controller_error invalid_workflow "job=$JOB_ID"
-CTRL_ARGS=()
-for KEY in "${SWF_KEYS[@]}"; do
-  if [[ "$KEY" == ctrl.opt.* ]]; then
-    CTRL_ARGS+=("--${KEY#ctrl.opt.}=${SWF_VALUES[$KEY]}")
-  fi
-done
 
 CTRL_COMMAND=(sbatch --parsable "--dependency=afterany:$JOB_ID" \
   "--job-name=${SWF_NAME}_ctrl" "--output=$SWF_LOG_DIR/controller.out")
@@ -421,13 +376,8 @@ if ! submit "${CTRL_COMMAND[@]}"; then
 fi
 NEXT_CTRL_ID="$SBATCH_ID"
 
-if [[ "$TARGET_FILE" == "$SWF_ROOT/swf.d/"* ]]; then
-  SWF_SOURCE_PATH="${TARGET_FILE#"$SWF_ROOT/swf.d/"}"
-else
-  SWF_SOURCE_PATH="$TARGET_FILE"
-fi
 swf_history "$SWF_RUN_DIR" submit "step=$TARGET_ID" "job=$JOB_ID" \
-  "ctrl=$NEXT_CTRL_ID" "by=$SWF_CTRL_ID" "from=$SWF_SOURCE_PATH"
+  "ctrl=$NEXT_CTRL_ID" "by=$SWF_CTRL_ID" "from=${TARGET_FILE#"$SWF_ROOT/swf.d/"}"
 
 # The run may have been stopped or replaced while either submission was in flight.
 # Cancel the controller first, then the step, as swf stop does.

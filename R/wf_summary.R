@@ -2,19 +2,7 @@
 
 #' @keywords internal
 #' @noRd
-new_summary <- function(wf_root, sbatch_opts) {
-  list(
-    name = basename(wf_root),
-    root = wf_root,
-    default_sbatch_opts = sbatch_opts,
-    steps = list()
-  )
-}
-
-#' @keywords internal
-#' @noRd
-summary_from_files <- function(wf_root) {
-  root <- wf_root
+summary_from_files <- function(root) {
   workflow <- read_swf(file.path(root, "swf.d", "workflow.swf"))
   steps_dir <- file.path(root, "swf.d", "steps")
   step_dirs <- if (dir.exists(steps_dir)) {

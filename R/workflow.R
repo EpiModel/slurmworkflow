@@ -43,16 +43,16 @@ create_workflow <- function(wf_name, default_sbatch_opts,
     stop("A `partition` option must be defined in `default_sbatch_opts`")
   }
 
-  wf_summary <- new_summary(file.path(wf_common_dir, wf_name), sbatch_opts)
-  check_legacy_workflow(wf_summary[["root"]])
-  root <- create_build_dir(wf_summary[["root"]], recursive = TRUE)
-  on.exit(unlink(root, recursive = TRUE, expand = FALSE))
-  copy_workflow_template(root)
-  swf_dir <- file.path(wf_summary[["root"]], "swf.d")
+  wf_root <- file.path(wf_common_dir, wf_name)
+  check_legacy_workflow(wf_root)
+  build_dir <- create_build_dir(wf_root, recursive = TRUE)
+  on.exit(unlink(build_dir, recursive = TRUE, expand = FALSE))
+  copy_workflow_template(build_dir)
+  swf_dir <- file.path(build_dir, "swf.d")
 
-  workflow_values <- list()
-  workflow_values[names(sbatch_opts)] <- sbatch_opts
-  names(workflow_values) <- paste0("opt.", names(sbatch_opts))
+  workflow_values <- stats::setNames(
+    sbatch_opts, paste0("opt.", names(sbatch_opts))
+  )
   controller_opts <- intersect(
     c("partition", "account", "mail-user"),
     names(sbatch_opts)
@@ -74,7 +74,7 @@ create_workflow <- function(wf_name, default_sbatch_opts,
   rules[["reserved"]] <- paste(get_reserved_sbatch_opts(), collapse = " ")
   write_swf(rules, file.path(swf_dir, "sbatch_rules.swf"))
 
-  wf_summary <- load_workflow(wf_summary[["root"]])
+  wf_summary <- load_workflow(wf_root)
   on.exit(NULL)
   wf_summary
 }

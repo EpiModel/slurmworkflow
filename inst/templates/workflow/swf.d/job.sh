@@ -89,15 +89,9 @@ trap 'swf_on_signal TERM 15' TERM
 trap 'swf_on_signal INT 2' INT
 trap 'swf_on_signal HUP 1' HUP
 
-# Wall clock in milliseconds: GNU date, else whole seconds from $SECONDS.
+# Wall clock in milliseconds.
 function swf_now_ms {
-  local ns
-  ns="$(date +%s%N 2>/dev/null)"
-  if [[ "$ns" =~ ^[0-9]{10,}$ ]]; then
-    printf '%s\n' $(( ${ns:0:${#ns}-6} ))
-  else
-    printf '%s\n' $(( SECONDS * 1000 ))
-  fi
+  date +%s%3N
 }
 
 # Milliseconds as 12.345s below a minute, else 1h02m03s / 4m05s.
@@ -120,10 +114,8 @@ function swf_times_ms {
   printf '%s\n' $(( 10#$minutes * 60000 + 10#$whole * 1000 + 10#${frac:0:3} ))
 }
 
-# Last log line, like R's system.time: elapsed, then the user and system CPU
-# time of the reaped children (the payload and what it waited for).
-# `times` must run in this shell (a subshell starts with no child time), so it
-# writes to a file; sets SWF__CHILD_USER and SWF__CHILD_SYS in milliseconds.
+# Set SWF__CHILD_USER and SWF__CHILD_SYS, in milliseconds. `times` must run in
+# this shell (a subshell starts with no child time), so it writes to a file.
 SWF__TIMES_FILE=''
 function swf_child_times {
   local line=''

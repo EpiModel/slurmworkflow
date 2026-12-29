@@ -82,74 +82,46 @@ function swf_read {
   fi
 }
 
-# Set STEP_DIR, STEP_N, STEP_NAME and STEP_ID. Names are the canonical runtime
-# references. A third argument of "number" also permits an exact numeric N.
+# Step directories are named <N>_<name>, with N unpadded.
+SWF_STEP_REGEX='^([1-9][0-9]*)_([A-Za-z][A-Za-z0-9_-]*)$'
+
+# Find a step by name (the default), by name or number ("number"), or by
+# directory name ("id"). Sets STEP_DIR, STEP_N, STEP_NAME and STEP_ID.
 function swf_resolve_step {
-  local root="$1"
-  local reference="$2"
-  local allow_number="${3:-}"
-  local dir base number name matches=0
-
-  STEP_DIR=''
-  STEP_N=''
-  STEP_NAME=''
-  STEP_ID=''
-
-  if [[ "$allow_number" == number && "$reference" =~ ^[0-9]+$ ]]; then
-    :
-  elif [[ "$allow_number" == id && "$reference" =~ ^[1-9][0-9]*_[A-Za-z][A-Za-z0-9_-]*$ ]]; then
-    :
-  elif [[ ! "$reference" =~ ^[A-Za-z][A-Za-z0-9_-]*$ ]]; then
-    return 1
-  fi
+  local root="$1" reference="$2" kind="${3:-name}"
+  local dir id number name matches=0
+  STEP_DIR='' STEP_N='' STEP_NAME='' STEP_ID=''
 
   for dir in "$root"/swf.d/steps/*/; do
-    [[ -d "$dir" ]] || continue
-    base="${dir%/}"
-    base="${base##*/}"
-    [[ "$base" == *_* ]] || continue
-    number="${base%%_*}"
-    name="${base#*_}"
-    [[ "$number" =~ ^[1-9][0-9]*$ ]] || continue
-    [[ "$name" =~ ^[A-Za-z][A-Za-z0-9_-]*$ ]] || continue
-
-    if [[ "$allow_number" == number && "$reference" =~ ^[0-9]+$ ]]; then
-      [[ "$number" == "$reference" ]] || continue
-    elif [[ "$allow_number" == id ]]; then
-      [[ "$base" == "$reference" ]] || continue
-    else
-      [[ "$name" == "$reference" ]] || continue
-    fi
-
+    dir="${dir%/}"
+    id="${dir##*/}"
+    [[ "$id" =~ $SWF_STEP_REGEX ]] || continue
+    number="${BASH_REMATCH[1]}"
+    name="${BASH_REMATCH[2]}"
+    case "$kind" in
+      id) [[ "$reference" == "$id" ]] || continue ;;
+      number) [[ "$reference" == "$name" || "$reference" == "$number" ]] || continue ;;
+      *) [[ "$reference" == "$name" ]] || continue ;;
+    esac
     matches=$((matches + 1))
-    STEP_DIR="${dir%/}"
-    STEP_N="$number"
-    STEP_NAME="$name"
-    STEP_ID="${number}_${name}"
+    STEP_DIR="$dir" STEP_N="$number" STEP_NAME="$name" STEP_ID="$id"
   done
-
-  [[ "$matches" == 1 ]]
+  (( matches == 1 ))
 }
 
-function swf_step_count {
-  local root="$1"
-  local dir base number name
-  local count=0
-  for dir in "$root"/swf.d/steps/*/; do
-    [[ -d "$dir" ]] || continue
-    base="${dir%/}"
-    base="${base##*/}"
-    [[ "$base" == *_* ]] || continue
-    number="${base%%_*}"
-    name="${base#*_}"
-    [[ "$number" =~ ^[1-9][0-9]*$ ]] || continue
-    [[ "$name" =~ ^[A-Za-z][A-Za-z0-9_-]*$ ]] || continue
-    count=$((count + 1))
+# Set CTRL_ARGS to the sbatch options of the controllers.
+function swf_controller_args {
+  local key
+  CTRL_ARGS=()
+  swf_read "$1/swf.d/workflow.swf" || return 1
+  for key in "${SWF_KEYS[@]}"; do
+    if [[ "$key" == ctrl.opt.* ]]; then
+      CTRL_ARGS+=("--${key#ctrl.opt.}=${SWF_VALUES[$key]}")
+    fi
   done
-  printf '%s\n' "$count"
 }
 
-# Some mkdir implementations report success to both contenders (#52).
+# Some mkdir implementations report success to both contenders.
 # Keep noclobber local to the exclusive creation, including the owner record.
 function swf_try_lock {
   local path="$1"
@@ -220,36 +192,8 @@ function swf_origin_job {
   fi
 }
 
-function swf_value_has_newline {
-  [[ "$1" == *$'\n'* || "$1" == *$'\r'* ]]
-}
-
 function swf_word_in_list {
-  local wanted="$1"
-  local list="$2"
-  local word
-  for word in $list; do
-    [[ "$word" == "$wanted" ]] && return 0
-  done
-  return 1
-}
-
-function swf_atomic_write_current {
-  local path="$1"
-  local stop_time="$2"
-  local key
-  local dir tmp
-  dir="${path%/*}"
-  tmp="$dir/.current.swf.tmp.$$"
-  {
-    printf '#!swf-v1\n'
-    for key in "${SWF_KEYS[@]}"; do
-      [[ "$key" == stopped ]] && continue
-      printf '%s=%s\n' "$key" "${SWF_VALUES[$key]}"
-    done
-    printf 'stopped=%s\n' "$stop_time"
-  } > "$tmp" || return 1
-  mv "$tmp" "$path"
+  [[ " $2 " == *" $1 "* ]]
 }
 
 # Text files copied from Windows may have CRLF endings. Only the files the
@@ -270,16 +214,13 @@ function fix_crlf_files {
   )
 }
 
-# Read swf.d/sbatch_rules.swf into RULE_KEYS and RULE_VALUES.
+# Read swf.d/sbatch_rules.swf into RULE_VALUES.
 declare -A RULE_VALUES=()
-RULE_KEYS=()
 function swf_load_rules {
   local root="$1" key
-  RULE_KEYS=()
   RULE_VALUES=()
   swf_read "$root/swf.d/sbatch_rules.swf" || return 1
   for key in "${SWF_KEYS[@]}"; do
-    RULE_KEYS+=("$key")
     RULE_VALUES[$key]="${SWF_VALUES[$key]}"
   done
   if [[ ! ${RULE_VALUES[valid]+present} ]]; then
